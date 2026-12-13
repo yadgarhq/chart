@@ -72,7 +72,7 @@ dependencies:
     version: 0.18.43
     repository: oci://ghcr.io/yadgarhq/charts
   - name: iam-db
-    version: 0.15.63
+    version: 0.15.64
     repository: oci://ghcr.io/yadgarhq/charts
   - name: project
     version: 0.5.45
