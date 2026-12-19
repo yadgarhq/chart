@@ -75,7 +75,7 @@ dependencies:
     version: 0.15.66
     repository: oci://ghcr.io/yadgarhq/charts
   - name: project
-    version: 0.5.49
+    version: 0.5.50
     repository: oci://ghcr.io/yadgarhq/charts
   - name: project-db
     version: 0.10.62
