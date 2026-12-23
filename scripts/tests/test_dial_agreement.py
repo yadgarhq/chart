@@ -290,6 +290,12 @@ ENROLMENT = (
     "the edge hostname an enrolling client is told to use (`iam.enrolment.gateway`), outside the cluster; "
     "it names no in-cluster Service"
 )
+TAG_NOT_IN_PARENT = (
+    "the gateway's `tag` dial (gateway tag S8, gateway#261): `tag` is not yet a dependency of this "
+    "chart (tag P6), so no `tag` Service is in the render to check the port against. The dial is lazy, "
+    "so the gateway boots without it. Tag P6 replaces this entry with a gateway Dial adapter "
+    "(`tag.host`, `tag.port`, `tag.tls.enabled`) and the `gateway→tag:50052` edge"
+)
 ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("iam-db", "DB_HOST"): MARIADB,
     ("iam-db", "DB_PORT"): MARIADB,
@@ -298,6 +304,8 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("task-db", "DB_HOST"): MARIADB,
     ("task-db", "DB_PORT"): MARIADB,
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
+    ("gateway", "TAG_HOST"): TAG_NOT_IN_PARENT,
+    ("gateway", "TAG_PORT"): TAG_NOT_IN_PARENT,
 }
 
 # WHAT AN ENV VAR NAMED LIKE A DIAL LOOKS LIKE. `METRICS_LISTEN` and `LISTEN`
