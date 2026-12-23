@@ -404,11 +404,7 @@ task-db:
     clientCaSecret: task-db-tls
     clientCaSecretKey: ca.crt
 
-# THE TAG PAIR (tag P6, K-8 EXPAND). The same keys and values `chart/values.yaml`
-# states for this step, and the same reason: the two example Applications pin a
-# published parent with no `tag`, so the live posture (`"required"`, each
-# server's own leaf as its client CA, `tag-client-tls` presented to `tag-db`)
-# arrives here with the contract step. Each pair moves together, as above:
+# THE TAG PAIR (tag P6). Each pair moves together, as above:
 #
 #   gateway.tag.tls.enabled + tag.tls.enabled        (gateway → tag)
 #   tag.tagDb.tls.enabled   + tag-db.tls.enabled     (tag → tag-db)
@@ -417,10 +413,15 @@ tag:
     enabled: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    # Its caller presents `gateway-client-tls` (the gateway's `clientCertificate`).
+    clientAuth: "required"
+    clientCaSecret: tag-tls
+    clientCaSecretKey: ca.crt
   tagDb:
     tls:
       enabled: true
+      clientCertSecret: tag-client-tls
 tag-db:
   autoscaling:
     enabled: true
@@ -428,7 +429,10 @@ tag-db:
     create: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    clientAuth: "required"
+    clientCaSecret: tag-db-tls
+    clientCaSecretKey: ca.crt
 
 # THE D35 SEEDER, which writes your organisation's project registry through
 # `project` as one Argo-synced Job (plans/the-d35-seeder.md). These two names are
