@@ -5097,6 +5097,10 @@ ADOPTER_ONLY_KEYS = {
     # writer.
     "gateway.nats.tls.enabled",
     "gateway.valkey.tls.enabled",
+    # Tag S8, K-8's "fixture" step: `gateway` 0.17.1 (gateway#262) declares
+    # `tag.tls.enabled`; the contract (gateway#261) makes it required with no
+    # default, so the parent's `values.yaml` must not write it either.
+    "gateway.tag.tls.enabled",
     "iam.nats.tls.enabled",
     "platform.nats.tls.enabled",
     "platform.nats.tls.clientAuth",
@@ -6640,6 +6644,13 @@ MTLS_POSTURE_KEYS = {
 }
 assert len(MTLS_POSTURE_KEYS) == 16, sorted(MTLS_POSTURE_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (tag S8, K-8's
+# "fixture" step): `gateway.tag.tls.enabled`, which `gateway` 0.17.1 declares
+# and the tag S8 contract makes required. A SEPARATE constant for the reason
+# `EIGHT_NATS_VALKEY_TLS_KEYS` is: "twelve" names ruling 11's settled count.
+TAG_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".tag.tls." in key}
+assert TAG_TLS_KEYS == {"gateway.tag.tls.enabled"}, sorted(TAG_TLS_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
 # exception list `default_disagreements` walks past (the two edge-issuer keys,
 # the eight NATS/valkey keys above, the six `clientAuth` keys above, the five
@@ -6649,8 +6660,24 @@ assert len(MTLS_POSTURE_KEYS) == 16, sorted(MTLS_POSTURE_KEYS)
 TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS
+} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS
 assert len(TWELVE_TLS_SWITCHES) == 12, sorted(TWELVE_TLS_SWITCHES)
+
+
+def test_the_tag_tls_switch_is_false_in_every_adopter_source() -> None:
+    """Tag S8's fixture: `gateway.tag.tls.enabled` is stated `false` in
+    `example/values.yaml`, both parent examples and `chart/ci/values.yaml`.
+    `false` until `platform` mints a `tag-tls` leaf: under the contract
+    (gateway#261), `true` with no `tag-tls` Secret exits the gateway at boot.
+    """
+    sources = {
+        "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
+        "chart/ci/values.yaml": yaml.safe_load(EXPLICIT_TLS.read_text()),
+    }
+    for name, document in parent_examples().items():
+        sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
+    stated = {name: value_at(values, "gateway.tag.tls.enabled") for name, values in sources.items()}
+    assert stated == {name: False for name in sources}, stated
 
 
 def twelve_switches_of(values: dict) -> dict[str, object]:
