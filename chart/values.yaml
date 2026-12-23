@@ -195,6 +195,38 @@ task-db:
     enabled: true
   database:
     create: true
+# ─── the tag pair (tag P6, K-8 EXPAND; ADR-0857) ─────────────────────────────
+#
+# THE ONE PLACE THIS FILE STATES A MODULE'S `tls.*`, AND IT IS TEMPORARY. Every
+# other module's switches are adopter-only (`example/values.yaml`, the two
+# example Applications, `chart/ci/values.yaml`), so the parent is never their
+# tenth writer. `tag` and `tag-db` arrive with those switches already required
+# and undefaulted, while the two example Applications pin a PUBLISHED parent
+# that declares no `tag` key and `chart/ci/values.yaml` is rendered against that
+# pin too, so none of them can state the switches in the change that adds the
+# dependency. This block is the expand step: TLS on, and `clientAuth: "off"`,
+# the one mode the D80 portability pass survives when it flips every `enabled`
+# key false. The contract step, once a parent with `tag` is published, moves
+# these keys into the adopter sources at the live posture (`"required"`, each
+# server's own leaf as its client CA, `tag-client-tls` presented to `tag-db`)
+# and deletes them here. `yadgarhq/argocd` states the live posture itself.
+tag:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  tagDb:
+    tls:
+      enabled: true
+tag-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
 
 # ─── the D35 seeder's transport (plans/the-d35-seeder.md stage 6) ────────────
 #
