@@ -588,6 +588,10 @@ project, each gated by that dial's own `tls.enabled`), `iam.iamDb.tls.clientCert
 certificate, the opposite direction from `<dial>.tls.caSecret`, which VERIFIES
 the server and is a different key this clause says nothing about.
 
+TAG P6 ADDS `tag.tagDb.tls.clientCertSecret`, the leaf `tag` presents to
+`tag-db` (`tag-client-tls`, CN `tag-caller`), read the same way at the pinned
+`tag` 0.1.0.
+
 A FIFTH KEY NOW JOINS THEM (ADR-0885): `iam.nats.tls.clientCertSecret`, iam's
 own client leaf for the broker hop — measured at the pinned `iam` 0.11.0
 schema, `nats.tls` now declares `clientCertSecret` alongside `enabled` and
@@ -694,6 +698,14 @@ read `leaves` at all, so it does not need it.
 {{- $projectDbClientCa := default "" (default dict (default dict (default dict (index .Subcharts "project-db")).Values).tls).clientCaSecret -}}
 {{- if $projectDbClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" "project-db.tls.clientCaSecret" "name" $projectDbClientCa) -}}
+{{- end -}}
+{{- $tagClientCa := default "" (default dict (default dict (default dict .Subcharts.tag).Values).tls).clientCaSecret -}}
+{{- if $tagClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "tag.tls.clientCaSecret" "name" $tagClientCa) -}}
+{{- end -}}
+{{- $tagDbClientCa := default "" (default dict (default dict (default dict (index .Subcharts "tag-db")).Values).tls).clientCaSecret -}}
+{{- if $tagDbClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "tag-db.tls.clientCaSecret" "name" $tagDbClientCa) -}}
 {{- end -}}
 {{- range $clientCaSecrets -}}
 {{- if eq .name $internalCaName -}}
@@ -818,6 +830,10 @@ configuration, the same false positive `.runs` already closes below for
 {{- $projectCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.project).Values).projectDb).tls).clientCertSecret -}}
 {{- if $projectCallerSecret -}}
 {{- $clientSecrets = append $clientSecrets (dict "key" "project.projectDb.tls.clientCertSecret" "name" $projectCallerSecret "runs" true) -}}
+{{- end -}}
+{{- $tagCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.tag).Values).tagDb).tls).clientCertSecret -}}
+{{- if $tagCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "tag.tagDb.tls.clientCertSecret" "name" $tagCallerSecret "runs" true) -}}
 {{- end -}}
 {{/*
 THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the Secret its Job
@@ -1024,6 +1040,42 @@ all-off render, which flips every `enabled` key, render these two servers.
       "project.projectDb.tls.enabled true and name project.projectDb.tls.clientCertSecret, or set "
       "project-db.tls.clientAuth back to \"off\"."))
       $projectDbTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+THE TAG PAIR (tag P6, yadgarhq/docs plans/the-tag-module.md), THE SAME TWO
+CLAUSES AS THE PROJECT PAIR ABOVE. `tag`'s caller in this estate today is
+`gateway`, which presents `gateway.clientCertificate.secret` on its `tag` dial
+(gateway tag S8); `tag-db`'s only caller is `tag`, which presents
+`tag.tagDb.tls.clientCertSecret` (`tag-client-tls`, CN `tag-caller`).
+*/}}
+{{- $tagTls := default dict (default dict (default dict .Subcharts.tag).Values).tls -}}
+{{- if and (kindIs "string" $tagTls.clientAuth) (has $tagTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.gateway).Values).tag).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict .Subcharts.gateway).Values).clientCertificate).secret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "tag.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "gateway — tag's caller in this estate — presents none: gateway.tag.tls.enabled "
+      "is %t and gateway.clientCertificate.secret is %q. Set gateway.tag.tls.enabled true and "
+      "name gateway.clientCertificate.secret, or set tag.tls.clientAuth back to \"off\"."))
+      $tagTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{- $tagDbTls := default dict (default dict (default dict (index .Subcharts "tag-db")).Values).tls -}}
+{{- if and (kindIs "string" $tagDbTls.clientAuth) (has $tagDbTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.tag).Values).tagDb).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.tag).Values).tagDb).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "tag-db.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "tag — tag-db's only caller in this estate — presents none: "
+      "tag.tagDb.tls.enabled is %t and tag.tagDb.tls.clientCertSecret is %q. Set "
+      "tag.tagDb.tls.enabled true and name tag.tagDb.tls.clientCertSecret, or set "
+      "tag-db.tls.clientAuth back to \"off\"."))
+      $tagDbTls.clientAuth $callerEnabled $callerSecret) -}}
 {{- end -}}
 {{- end -}}
 
@@ -1325,7 +1377,7 @@ There is no comparison with the gateway's bound: Max ruled a value above it.
 
 {{/*
 THE CALLER'S REQUEST TIMEOUT MUST EXCEED ITS DATABASE MODULE'S POOL WAIT (yaadgaar
-#343, ADR-1006, ADR-1019). `task`, `project` and `iam` each dial their `-db` module
+#343, ADR-1006, ADR-1019). `task`, `project`, `iam` and `tag` each dial their `-db` module
 over `yadgar-dial` with `<dial>.requestTimeoutSeconds`, a value in the CALLER's
 chart. The `-db` module bounds its pool wait with
 `database.acquireTimeoutSeconds`, a value in ITS chart, and cannot read the
@@ -1348,7 +1400,7 @@ schema and render checks own the type, and a refusal here must never be the firs
 word on a shape they would name better. EQUAL IS REFUSED. Compared as numbers,
 never as strings.
 */}}
-{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") -}}
+{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") -}}
 {{- $caller := index $pair 0 -}}
 {{- $dial := index $pair 1 -}}
 {{- $database := index $pair 2 -}}

@@ -60,12 +60,12 @@ gateway:
   project:
     tls:
       enabled: true
-  # TAG S8 (K-8 fixture step, after the expand gateway#262). `false` until
-  # `platform` mints a `tag-tls` leaf: under the contract (gateway#261), `true`
-  # with no `tag-tls` Secret exits the gateway at boot.
+  # THE DIAL TO `tag` (tag S8; TLS on in tag P6). `platform` mints the
+  # `tag-tls` leaf and `tag` serves TLS on it (`tag.tls.enabled` below). The
+  # two ends move together: set `false` on one end only and the hop breaks.
   tag:
     tls:
-      enabled: false
+      enabled: true
   nats:
     tls:
       enabled: false

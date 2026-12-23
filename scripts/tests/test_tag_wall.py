@@ -569,6 +569,7 @@ THE_CALLER_DATABASE_PAIRS = (
     ("task", "taskDb", "task-db"),
     ("project", "projectDb", "project-db"),
     ("iam", "iamDb", "iam-db"),
+    ("tag", "tagDb", "tag-db"),
 )
 
 

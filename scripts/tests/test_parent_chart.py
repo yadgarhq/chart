@@ -143,13 +143,18 @@ CHART = REPO / "chart"
 # Job, its ConfigMap `seeder-registry` and its ServiceAccount: ConfigMap 3 -> 4,
 # Job 0 -> 1, ServiceAccount 7 -> 8, 32 -> 35 objects. Measured 2026-10-18 on
 # helm 4.3.0 against the pins in `chart/Chart.yaml`.
+#
+# TAG P6 MOVED IT: `tag` and `tag-db` are modules with no `condition`, each a
+# Deployment, a Service, a ServiceAccount and a PodDisruptionBudget:
+# Deployment, Service and PodDisruptionBudget 7 -> 9, ServiceAccount 8 -> 10,
+# 35 -> 43 objects.
 EXPECTED = {
     "ConfigMap": 4,
-    "Deployment": 7,
+    "Deployment": 9,
     "Job": 1,
-    "Service": 7,
-    "ServiceAccount": 8,
-    "PodDisruptionBudget": 7,
+    "Service": 9,
+    "ServiceAccount": 10,
+    "PodDisruptionBudget": 9,
     "HTTPRoute": 1,
 }
 
@@ -319,29 +324,37 @@ API_VERSIONS = tuple(
 # now also renders the ClientTrafficPolicy `edge-request-headers` on the edge
 # Gateway, which bounds how long the edge waits for a client's request headers:
 # ClientTrafficPolicy 0 -> 1, 88 -> 89 objects. Measured on helm 4.3.0.
+#
+# TAG P6 MOVED IT (yadgarhq/docs plans/the-tag-module.md). `platform` adds three
+# leaves (`tag-db-tls`, `tag-tls`, `tag-client-tls`): Certificate 15 -> 18. The
+# two modules add a Deployment, a Service, a ServiceAccount, a
+# PodDisruptionBudget and a ScaledObject each, and `tag-db` its MariaDB CR:
+# Deployment 8 -> 10, Service 10 -> 12, ServiceAccount 11 -> 13,
+# PodDisruptionBudget 8 -> 10, ScaledObject 7 -> 9, MariaDB 3 -> 4, 89 -> 103
+# objects. Measured 2026-12-23 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
-    "Certificate": 15,
+    "Certificate": 18,
     "ConfigMap": 5,
-    "Deployment": 8,
+    "Deployment": 10,
     "EnvoyProxy": 1,
     "Gateway": 1,
     "GatewayClass": 1,
     "HTTPRoute": 1,
     "Issuer": 2,
     "Job": 5,
-    "MariaDB": 3,
+    "MariaDB": 4,
     "NetworkPolicy": 2,
-    "PodDisruptionBudget": 8,
+    "PodDisruptionBudget": 10,
     "Role": 3,
     "RoleBinding": 3,
-    "ScaledObject": 7,
-    "Service": 10,
-    "ServiceAccount": 11,
+    "ScaledObject": 9,
+    "Service": 12,
+    "ServiceAccount": 13,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 89
+ADOPTER_OBJECTS = 103
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -413,14 +426,15 @@ OBJECTS_PER_PROBE_JOB = 4
 # DISTINCT and six hours from its neighbour, so at most one service restarts per
 # renewal instant.
 #
-# FIFTEEN OBJECTS AND FOURTEEN VALUES since `platform` 0.2.6 added
-# `seeder-client-tls` on `798h` (fourteen and thirteen before it), and the
+# EIGHTEEN OBJECTS AND SEVENTEEN VALUES since tag P6's `platform` added the
+# three tag leaves on `804h`, `810h` and `816h` (fifteen and fourteen before it,
+# from `platform` 0.2.6's `seeder-client-tls` on `798h`), and the
 # difference is exactly one object
 # contributing no rung: the CA root. It carries a `renewBefore` of its own — one
 # year against a ten-year duration — and nothing mounts it as a serving or client
 # credential, so its renewal re-signs with the same key rather than restarting a
 # service. The set is scoped to the Certificates that are not `isCA`.
-CERTIFICATES_AT_R5 = 15
+CERTIFICATES_AT_R5 = 18
 LADDER = {
     "720h",
     "726h",
@@ -436,6 +450,10 @@ LADDER = {
     "786h",
     "792h",
     "798h",
+    # tag P6: `tag-db-tls`, `tag-tls` and `tag-client-tls`.
+    "804h",
+    "810h",
+    "816h",
 }
 
 # THE PROBE/TOGGLE PAIRS, AND WHY THIS RENDER IS WHERE THEY BECOME ASSERTABLE.
@@ -768,6 +786,14 @@ task:
   autoscaling:
     enabled: false
 task-db:
+  autoscaling:
+    enabled: false
+  database:
+    create: false
+tag:
+  autoscaling:
+    enabled: false
+tag-db:
   autoscaling:
     enabled: false
   database:
@@ -1293,13 +1319,15 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Nine `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled` and seven `autoscaling.enabled` —
-# and eleven `create`: eight in `platform` and one `database.create` in each of the
-# three `-db` charts. Asserted as equalities rather than floors, because a key that
+# and a bare cluster declares nothing. Fourteen `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled`, nine `autoscaling.enabled`, and
+# the tag pair's three `tls.enabled` (`tag.tls`, `tag.tagDb.tls`, `tag-db.tls`),
+# which `chart/values.yaml` states only for tag P6's K-8 expand step — and twelve
+# `create`: eight in `platform` and one `database.create` in each of the four
+# `-db` charts. Asserted as equalities rather than floors, because a key that
 # stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 9
-CREATE_KEYS_IN_THE_PARENTS_VALUES = 11
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 14
+CREATE_KEYS_IN_THE_PARENTS_VALUES = 12
 
 
 def merged(base: dict, over: dict) -> dict:
@@ -1912,24 +1940,24 @@ def test_the_adopter_values_render_the_whole_platform_layer(adopter: list[dict])
 def test_an_object_added_to_the_platform_layer_reddens_the_object_set_gate(tmp_path: Path) -> None:
     """THE OBJECT-SET GATE'S RED CASE, and a values flip rather than an edited chart.
 
-    A sixteenth entry in `certificates.leaves` is the constructible stand-in for
+    An extra entry in `certificates.leaves` is the constructible stand-in for
     an object entering the platform layer: the chart renders one Certificate per
     entry, so the render grows by exactly one and the equality has to fail.
     """
     values = overlay(
-        tmp_path / "a-sixteenth-leaf.yaml",
+        tmp_path / "an-extra-leaf.yaml",
         "platform:\n"
         "  certificates:\n"
         "    leaves:\n"
-        "      sixteenth-tls:\n"
-        "        commonName: sixteenth\n"
+        "      extra-tls:\n"
+        "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 804h\n",
+        "        renewBefore: 822h\n",
     )
     documents = adopter_render("-f", str(values))
     assert len(documents) == ADOPTER_OBJECTS + 1, (
-        "a sixteenth leaf did not add an object, so this red case is testing nothing"
+        "an extra leaf did not add an object, so this red case is testing nothing"
     )
     assert dict(kinds(documents)) != ADOPTER_EXPECTED
 
@@ -2086,7 +2114,7 @@ def test_dropping_the_second_preflight_probe_reddens_the_hook_job_and_triple_gat
         "Job": 4,
         "Role": 2,
         "RoleBinding": 2,
-        "ServiceAccount": 10,
+        "ServiceAccount": 12,
     }, (
         f"the flip's kind-level census is {dict(kinds(documents))} and this test "
         f"expects the decomposition its own docstring names: one Job, one Role, "
@@ -2455,6 +2483,19 @@ GRPC_ENFORCE_WITHOUT_PRESENTER_CASES = [
         ['project-db.tls.clientAuth is "optional"', "project.projectDb.tls.enabled is false"],
         id="project-db-from-project-optional",
     ),
+    # TAG P6: the tag pair's two clauses, the same shapes as the project pair's.
+    pytest.param(
+        "tag:\n  tls:\n    clientAuth: required\n    clientCaSecret: tag-tls\n    clientCaSecretKey: ca.crt\n"
+        "gateway:\n  tag:\n    tls:\n      enabled: false\n",
+        ['tag.tls.clientAuth is "required"', "gateway.tag.tls.enabled is false"],
+        id="tag-from-gateway",
+    ),
+    pytest.param(
+        "tag-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: tag-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "tag:\n  tagDb:\n    tls:\n      enabled: false\n",
+        ['tag-db.tls.clientAuth is "required"', "tag.tagDb.tls.enabled is false"],
+        id="tag-db-from-tag",
+    ),
 ]
 
 
@@ -2496,6 +2537,14 @@ EMPTY_CALLER_SECRET_CASES = [
         'iam-db.tls.clientAuth is "required"',
         "iam.iamDb.tls.clientCertSecret is \"\"",
         id="iam-db-from-iam",
+    ),
+    # TAG P6: `tag.tagDb.tls.clientCertSecret`, the tag pair's own key shape.
+    pytest.param(
+        "tag-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: tag-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "tag:\n  tagDb:\n    tls:\n      enabled: true\n      clientCertSecret: \"\"\n",
+        'tag-db.tls.clientAuth is "required"',
+        "tag.tagDb.tls.clientCertSecret is \"\"",
+        id="tag-db-from-tag",
     ),
 ]
 
@@ -2638,6 +2687,12 @@ GRPC_CLIENT_SECRET_TYPO_CASES = [
         "project:\n  projectDb:\n    tls:\n      clientCertSecret: projcet-db-tls\n",
         "projcet-db-tls",
         id="project",
+    ),
+    pytest.param(
+        "tag.tagDb.tls.clientCertSecret",
+        "tag:\n  tagDb:\n    tls:\n      clientCertSecret: tga-client-tls\n",
+        "tga-client-tls",
+        id="tag",
     ),
     # THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the parent
     # defaults it to `seeder-client-tls`, which `platform` 0.2.6 issues, and a
@@ -2856,6 +2911,12 @@ GRPC_SERVER_CLIENT_CA_SECRET_KEYS = [
         "project-db.tls.clientCaSecret",
         "project-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
         id="project-db",
+    ),
+    pytest.param("tag.tls.clientCaSecret", "tag:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n", id="tag"),
+    pytest.param(
+        "tag-db.tls.clientCaSecret",
+        "tag-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="tag-db",
     ),
 ]
 
@@ -3388,23 +3449,23 @@ def test_the_renewal_ladder_holds_across_the_whole_estate(adopter: list[dict]) -
 
 
 def test_a_sixteenth_certificate_reddens_the_ladder_gate(tmp_path: Path) -> None:
-    """THE LADDER GATE'S RED CASE: a sixteenth leaf, and the equality names both numbers."""
+    """THE LADDER GATE'S RED CASE: an extra leaf, and the equality names both numbers."""
     values = overlay(
-        tmp_path / "a-sixteenth-leaf.yaml",
+        tmp_path / "an-extra-leaf.yaml",
         "platform:\n"
         "  certificates:\n"
         "    leaves:\n"
-        "      sixteenth-tls:\n"
-        "        commonName: sixteenth\n"
+        "      extra-tls:\n"
+        "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 804h\n",
+        "        renewBefore: 822h\n",
     )
     failures = ladder_failures(
         adopter_render("-f", str(values)), CERTIFICATES_AT_R5, LADDER
     )
-    assert failures, "a sixteenth Certificate did not redden the ladder gate"
-    assert "expected 15 Certificate objects, found 16" in "\n".join(failures), failures
+    assert failures, "an extra Certificate did not redden the ladder gate"
+    assert "expected 18 Certificate objects, found 19" in "\n".join(failures), failures
 
 
 def test_two_leaves_sharing_a_rung_redden_the_ladder_gate(tmp_path: Path) -> None:
@@ -3459,8 +3520,8 @@ def probes_declared(documents: list[dict]) -> list[str]:
     return found.group("probes").split()
 
 
-AUTOSCALING_MODULES = ("gateway", "iam", "iam-db", "project", "project-db", "task", "task-db")
-DATABASE_MODULES = ("iam-db", "project-db", "task-db")
+AUTOSCALING_MODULES = ("gateway", "iam", "iam-db", "project", "project-db", "tag", "tag-db", "task", "task-db")
+DATABASE_MODULES = ("iam-db", "project-db", "tag-db", "task-db")
 
 
 # THE OFF END OF EACH PAIR. It moves BOTH members, which is what makes it the
@@ -3516,7 +3577,7 @@ def prometheus_address_failures(documents: list[dict]) -> list[str]:
     }
     failures = []
     if sorted(queried) != sorted(AUTOSCALING_MODULES):
-        failures.append(f"ScaledObjects render for {sorted(queried)}, not the seven modules")
+        failures.append(f"ScaledObjects render for {sorted(queried)}, not the nine modules")
     failures += [
         f"`{name}` queries {addresses} and the preflight probes {probed}"
         for name, addresses in sorted(queried.items())
@@ -5432,7 +5493,7 @@ def duplicated_names(declared: list[tuple[str, str]]) -> dict[str, list[str]]:
     return {name: where for name, where in places.items() if len(where) > 1}
 
 
-@pytest.mark.parametrize("module", ["task-db", "iam-db", "project-db"])
+@pytest.mark.parametrize("module", ["task-db", "iam-db", "project-db", "tag-db"])
 def test_one_modules_create_toggle_aborts_the_whole_parent_render_and_names_the_module(
     module: str, tmp_path: Path
 ) -> None:
@@ -6664,11 +6725,11 @@ TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
 assert len(TWELVE_TLS_SWITCHES) == 12, sorted(TWELVE_TLS_SWITCHES)
 
 
-def test_the_tag_tls_switch_is_false_in_every_adopter_source() -> None:
-    """Tag S8's fixture: `gateway.tag.tls.enabled` is stated `false` in
-    `example/values.yaml`, both parent examples and `chart/ci/values.yaml`.
-    `false` until `platform` mints a `tag-tls` leaf: under the contract
-    (gateway#261), `true` with no `tag-tls` Secret exits the gateway at boot.
+def test_the_tag_tls_switch_is_true_in_every_adopter_source() -> None:
+    """Tag P6: `gateway.tag.tls.enabled` is stated `true` in `example/values.yaml`,
+    both parent examples and `chart/ci/values.yaml`. `platform` mints the
+    `tag-tls` leaf, and `tag` serves TLS on it (`tag.tls.enabled`), so the dial
+    and the listener agree. Before tag P6 it was `false`, because no leaf existed.
     """
     sources = {
         "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
@@ -6677,7 +6738,7 @@ def test_the_tag_tls_switch_is_false_in_every_adopter_source() -> None:
     for name, document in parent_examples().items():
         sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
     stated = {name: value_at(values, "gateway.tag.tls.enabled") for name, values in sources.items()}
-    assert stated == {name: False for name in sources}, stated
+    assert stated == {name: True for name in sources}, stated
 
 
 def twelve_switches_of(values: dict) -> dict[str, object]:
@@ -7439,8 +7500,20 @@ def test_the_operators_example_installs_prometheus_where_the_modules_query_it(
     assert PROMETHEUS_SERVICE in services, services
     name, namespace = PROMETHEUS_SERVICE
     with tarfile.open(pinned, "r:gz") as archive:
+        bundled = set(archive.getnames())
+        # THE PIN MAY PREDATE A MODULE THIS HEAD ADDS (tag P6: `tag` and `tag-db`
+        # join `AUTOSCALING_MODULES` before the examples pin a parent that bundles
+        # them). Such a module is read from HEAD's own vendored chart instead, so
+        # every module is still checked; only the source of its default moves.
         for module in AUTOSCALING_MODULES:
-            values = yaml.safe_load(archive.extractfile(f"yadgar/charts/{module}/values.yaml").read())
+            member = f"yadgar/charts/{module}/values.yaml"
+            if member in bundled:
+                values = yaml.safe_load(archive.extractfile(member).read())
+            else:
+                tarballs = sorted((CHART / "charts").glob(f"{module}-[0-9]*.tgz"))
+                assert len(tarballs) == 1, (module, tarballs)
+                with tarfile.open(tarballs[0], "r:gz") as vendored:
+                    values = yaml.safe_load(vendored.extractfile(f"{module}/values.yaml").read())
             assert values["autoscaling"]["prometheusAddress"] == f"http://{name}.{namespace}.svc.cluster.local", module
 
 
@@ -8238,3 +8311,66 @@ def test_teams_declared_through_the_parent_render_and_mount_iam_tls(tmp_path: Pa
         (v.get("secret") or {}).get("secretName") for v in pod_spec(documents, "Job", "seeder").get("volumes") or []
     }
     assert "iam-tls" in secrets, secrets
+
+
+# ─── tag's availability defaults match the -db charts' (ADR-1795, OR7) ───────
+#
+# ADR-1644 rules that `tag` needs the same availability targets as the `-db`
+# tiers, and ADR-1795 (OR7, option a) rules that tag P6 checks it: "P6 checks
+# that the tag chart's availability defaults match the -db charts". Read off the
+# VENDORED charts this parent pins, so a later pin that moves one side reddens
+# here. The rendered PodDisruptionBudget is compared too: a template that set
+# `minAvailable` where the `-db` charts set `maxUnavailable` would keep every
+# value equal and still change what a drain may take.
+AVAILABILITY_KEYS = (
+    ("replicaCount",),
+    ("autoscaling", "minReplicas"),
+    ("autoscaling", "maxReplicas"),
+    ("rollingUpdate", "maxUnavailable"),
+    ("rollingUpdate", "maxSurge"),
+    ("topologySpread", "enabled"),
+    ("topologySpread", "maxSkew"),
+    ("topologySpread", "whenUnsatisfiable"),
+)
+DB_CHARTS = ("iam-db", "project-db", "tag-db", "task-db")
+
+
+def vendored_values(module: str) -> dict:
+    import tarfile
+
+    tarballs = sorted((CHART / "charts").glob(f"{module}-[0-9]*.tgz"))
+    assert len(tarballs) == 1, (module, tarballs)
+    with tarfile.open(tarballs[0], "r:gz") as archive:
+        return yaml.safe_load(archive.extractfile(f"{module}/values.yaml").read())
+
+
+def availability_of(values: dict) -> dict[str, object]:
+    found = {}
+    for path in AVAILABILITY_KEYS:
+        node: object = values
+        for step in path:
+            node = node.get(step) if isinstance(node, dict) else None
+        found[".".join(path)] = node
+    return found
+
+
+def pdb_spec(documents: list[dict], name: str) -> dict:
+    found = [d for d in documents if d["kind"] == "PodDisruptionBudget" and d["metadata"]["name"] == name]
+    assert len(found) == 1, (name, len(found))
+    spec = dict(found[0]["spec"])
+    spec.pop("selector", None)
+    return spec
+
+
+def test_tags_availability_defaults_match_every_db_chart(adopter: list[dict]) -> None:
+    tag = availability_of(vendored_values("tag"))
+    assert None not in tag.values(), tag
+    for module in DB_CHARTS:
+        assert availability_of(vendored_values(module)) == tag, module
+        assert pdb_spec(adopter, module) == pdb_spec(adopter, "tag"), module
+
+
+def test_a_tag_default_that_drifts_from_the_db_charts_is_named() -> None:
+    """THE RED CASE: one replica fewer in `tag` no longer equals the `-db` charts'."""
+    drifted = availability_of(merged(vendored_values("tag"), {"replicaCount": 1}))
+    assert drifted != availability_of(vendored_values("tag-db")), drifted
