@@ -1319,14 +1319,14 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Fourteen `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled`, nine `autoscaling.enabled`, and
-# the tag pair's three `tls.enabled` (`tag.tls`, `tag.tagDb.tls`, `tag-db.tls`),
-# which `chart/values.yaml` states only for tag P6's K-8 expand step — and twelve
+# and a bare cluster declares nothing. Eleven `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled` and nine `autoscaling.enabled`
+# (tag P6's expand step stated three `tls.enabled` here too; its contract
+# step moved them to the adopter sources) — and twelve
 # `create`: eight in `platform` and one `database.create` in each of the four
 # `-db` charts. Asserted as equalities rather than floors, because a key that
 # stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 14
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 11
 CREATE_KEYS_IN_THE_PARENTS_VALUES = 12
 
 
@@ -2798,7 +2798,7 @@ GATEWAY_PRESENTS_NOTHING = (
         # K1 (below): `iam` also goes cleartext, in the SAME mapping (a second
         # `iam:` key would silently replace this one).
         + ("    enabled: false\n" if server == "iam" else "")
-        for server in ("iam", "task", "project")
+        for server in ("iam", "task", "project", "tag")
     )
     # K1 (ADR-0972, ADR-0974): the K1 `iam` refuses `"off"` while its own TLS is
     # on, so `iam` goes cleartext here. With its own TLS off the K1 `iam`
@@ -2815,7 +2815,7 @@ def test_an_empty_client_secret_is_not_checked_against_the_leaf_map(tmp_path: Pa
 
     `gateway.clientCertificate.secret` defaults to `""` in the gateway chart.
     The adopter values name it since ledger 1616, so `GATEWAY_PRESENTS_NOTHING`
-    restores the empty name, with the three servers it dials back at `"off"`.
+    restores the empty name, with the four servers it dials back at `"off"`.
     """
     documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(gateway_presents_nothing(tmp_path)))
     assert documents
@@ -5222,6 +5222,20 @@ ADOPTER_ONLY_KEYS = {
     "iam.iamDb.tls.clientCertSecret",
     "task.taskDb.tls.clientCertSecret",
     "project.projectDb.tls.clientCertSecret",
+    # TAG P6, K-8's CONTRACT STEP: the tag pair's switches, modes, authorities and
+    # client leaf move here from `chart/values.yaml` (the expand step, chart#126),
+    # for the reason every key above is the adopter's: the parent must not be
+    # their tenth writer.
+    "tag.tls.enabled",
+    "tag.tagDb.tls.enabled",
+    "tag-db.tls.enabled",
+    "tag.tls.clientAuth",
+    "tag-db.tls.clientAuth",
+    "tag.tls.clientCaSecret",
+    "tag.tls.clientCaSecretKey",
+    "tag-db.tls.clientCaSecret",
+    "tag-db.tls.clientCaSecretKey",
+    "tag.tagDb.tls.clientCertSecret",
 }
 
 # THE KEYS `chart/values.yaml` STATES AND THE EXAMPLE DOES NOT. `gateway.gateway.enabled`
@@ -6683,7 +6697,7 @@ assert len(EIGHT_NATS_VALKEY_TLS_KEYS) == 8, sorted(EIGHT_NATS_VALKEY_TLS_KEYS)
 SIX_TLS_CLIENT_AUTH_KEYS = {
     key for key in ADOPTER_ONLY_KEYS if key.endswith(".tls.clientAuth")
 } - EIGHT_NATS_VALKEY_TLS_KEYS
-assert len(SIX_TLS_CLIENT_AUTH_KEYS) == 6, sorted(SIX_TLS_CLIENT_AUTH_KEYS)
+assert len(SIX_TLS_CLIENT_AUTH_KEYS) == 8, sorted(SIX_TLS_CLIENT_AUTH_KEYS)  # six, and the tag pair's two (tag P6)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (ADR-0857's fixture
 # step for the seeder): the five `seeder.registry` leaves (three until team
@@ -6703,7 +6717,7 @@ MTLS_POSTURE_KEYS = {
     for key in ADOPTER_ONLY_KEYS
     if key.endswith((".tls.clientCaSecret", ".tls.clientCaSecretKey", ".tls.clientCertSecret", ".clientCertificate.secret"))
 }
-assert len(MTLS_POSTURE_KEYS) == 16, sorted(MTLS_POSTURE_KEYS)
+assert len(MTLS_POSTURE_KEYS) == 21, sorted(MTLS_POSTURE_KEYS)  # sixteen, and the tag pair's five (tag P6)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (tag S8, K-8's
 # "fixture" step): `gateway.tag.tls.enabled`, which `gateway` 0.17.1 declares
@@ -6722,7 +6736,7 @@ TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
 } - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS
-assert len(TWELVE_TLS_SWITCHES) == 12, sorted(TWELVE_TLS_SWITCHES)
+assert len(TWELVE_TLS_SWITCHES) == 15, sorted(TWELVE_TLS_SWITCHES)  # twelve, and the tag pair's three (tag P6)
 
 
 def test_the_tag_tls_switch_is_true_in_every_adopter_source() -> None:
@@ -6883,6 +6897,8 @@ CI_EXPECTED_CLIENT_AUTH = {
     "task-db.tls.clientAuth": "off",
     "project.tls.clientAuth": "off",
     "project-db.tls.clientAuth": "off",
+    "tag.tls.clientAuth": "off",
+    "tag-db.tls.clientAuth": "off",
 }
 assert CI_EXPECTED_CLIENT_AUTH.keys() == SIX_TLS_CLIENT_AUTH_KEYS, sorted(CI_EXPECTED_CLIENT_AUTH)
 
@@ -7500,20 +7516,8 @@ def test_the_operators_example_installs_prometheus_where_the_modules_query_it(
     assert PROMETHEUS_SERVICE in services, services
     name, namespace = PROMETHEUS_SERVICE
     with tarfile.open(pinned, "r:gz") as archive:
-        bundled = set(archive.getnames())
-        # THE PIN MAY PREDATE A MODULE THIS HEAD ADDS (tag P6: `tag` and `tag-db`
-        # join `AUTOSCALING_MODULES` before the examples pin a parent that bundles
-        # them). Such a module is read from HEAD's own vendored chart instead, so
-        # every module is still checked; only the source of its default moves.
         for module in AUTOSCALING_MODULES:
-            member = f"yadgar/charts/{module}/values.yaml"
-            if member in bundled:
-                values = yaml.safe_load(archive.extractfile(member).read())
-            else:
-                tarballs = sorted((CHART / "charts").glob(f"{module}-[0-9]*.tgz"))
-                assert len(tarballs) == 1, (module, tarballs)
-                with tarfile.open(tarballs[0], "r:gz") as vendored:
-                    values = yaml.safe_load(vendored.extractfile(f"{module}/values.yaml").read())
+            values = yaml.safe_load(archive.extractfile(f"yadgar/charts/{module}/values.yaml").read())
             assert values["autoscaling"]["prometheusAddress"] == f"http://{name}.{namespace}.svc.cluster.local", module
 
 
@@ -8331,6 +8335,7 @@ AVAILABILITY_KEYS = (
     ("topologySpread", "enabled"),
     ("topologySpread", "maxSkew"),
     ("topologySpread", "whenUnsatisfiable"),
+    ("topologySpread", "topologyKey"),
 )
 DB_CHARTS = ("iam-db", "project-db", "tag-db", "task-db")
 
@@ -8374,3 +8379,11 @@ def test_a_tag_default_that_drifts_from_the_db_charts_is_named() -> None:
     """THE RED CASE: one replica fewer in `tag` no longer equals the `-db` charts'."""
     drifted = availability_of(merged(vendored_values("tag"), {"replicaCount": 1}))
     assert drifted != availability_of(vendored_values("tag-db")), drifted
+
+
+def test_a_tag_pdb_that_drifts_from_the_db_charts_is_named(adopter: list[dict]) -> None:
+    """THE RED CASE for the PodDisruptionBudget half: `minAvailable` where the `-db` charts set none."""
+    drifted = json.loads(json.dumps(adopter))
+    pdb = next(d for d in drifted if d["kind"] == "PodDisruptionBudget" and d["metadata"]["name"] == "tag")
+    pdb["spec"] = {**{k: v for k, v in pdb["spec"].items() if k != "maxUnavailable"}, "minAvailable": 1}
+    assert pdb_spec(drifted, "tag") != pdb_spec(adopter, "tag-db"), pdb_spec(drifted, "tag")

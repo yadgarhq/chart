@@ -158,6 +158,24 @@ spec:
             clientAuth: "required"
             clientCaSecret: project-db-tls
             clientCaSecretKey: ca.crt
+        tag:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: tag-tls
+            clientCaSecretKey: ca.crt
+          tagDb:
+            tls:
+              enabled: true
+              clientCertSecret: tag-client-tls
+        tag-db:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: tag-db-tls
+            clientCaSecretKey: ca.crt
         # THE SEEDER'S REGISTRY, so a cold install ends with a non-empty one
         # (plans/the-d35-seeder.md stage 8). The same placeholder declaration as
         # `../values.yaml`; see the comment there. Without it the seeder renders

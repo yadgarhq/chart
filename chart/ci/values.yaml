@@ -118,6 +118,17 @@ project-db:
   tls:
     enabled: true
     clientAuth: "off"
+tag:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  tagDb:
+    tls:
+      enabled: true
+tag-db:
+  tls:
+    enabled: true
+    clientAuth: "off"
 platform:
   nats:
     tls:
