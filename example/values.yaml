@@ -292,6 +292,12 @@ gateway:
   project:
     tls:
       enabled: true
+  # TAG S8 (K-8 fixture step, after the expand gateway#262). `false` until
+  # `platform` mints a `tag-tls` leaf: under the contract (gateway#261), `true`
+  # with no `tag-tls` Secret exits the gateway at boot.
+  tag:
+    tls:
+      enabled: false
   # THE BROKER AND CACHE DIALS THIS GATEWAY MAKES, stated at the off posture
   # for the reason given above: `platform` declares these but renders
   # neither TLS hop yet.
