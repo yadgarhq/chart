@@ -44,7 +44,7 @@ happens to be. Its row:
 
 | gate | render | expected | constructed red |
 | --- | --- | --- | --- |
-| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 13 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
+| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 15 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
 
 NATS AND VALKEY ARE EDGES; MARIADB IS CHECKED AGAINST ITS CR. The gateway and iam dial
 NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
@@ -251,6 +251,24 @@ ADAPTERS: dict[str, Module] = {
         cite="tag-db/templates/deployment.yaml; its MariaDB dial is in ENV_EXCLUSIONS",
         workloads=(Workload("Deployment", "tag-db", serves="listen_env"),),
     ),
+    "memory": Module(
+        cite="memory/templates/deployment.yaml",
+        workloads=(
+            Workload(
+                "Deployment",
+                "memory",
+                serves="listen_env",
+                dials=(
+                    grpc("MEMORY_DB", "memory.memoryDb.host, memory.memoryDb.port, memory.memoryDb.tls.enabled"),
+                    grpc("TAG", "memory.tag.host, memory.tag.port, memory.tag.tls.enabled"),
+                ),
+            ),
+        ),
+    ),
+    "memory-db": Module(
+        cite="memory-db/templates/deployment.yaml; its PostgreSQL dial is in ENV_EXCLUSIONS",
+        workloads=(Workload("Deployment", "memory-db", serves="listen_env"),),
+    ),
     # THE SEEDER HAS NO ENABLE FLAG. `seeder/templates/render-checks.yaml`
     # refuses a render without `project.tls.caSecret` and `iam.tls.caSecret`,
     # so both dials are always TLS, and the CA file in the env is the posture.
@@ -312,6 +330,11 @@ TAG_NOT_IN_PARENT = (
     "land before that pin. The pin that carries gateway#261 replaces this entry with a gateway Dial "
     "adapter (`tag.host`, `tag.port`, `tag.tls.enabled`) and the `gateway→tag:50052` edge"
 )
+CNPG = (
+    "PostgreSQL dial: CloudNativePG creates the `<cluster>-rw` Service from the `Cluster` at runtime, so no "
+    "Service is in the render to check the port against; with `database.create` true `memory-db` names its "
+    "Cluster from `database.host` less `-rw`, so the two cannot disagree (memory P8)"
+)
 ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("iam-db", "DB_HOST"): MARIADB,
     ("iam-db", "DB_PORT"): MARIADB,
@@ -321,6 +344,8 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("task-db", "DB_PORT"): MARIADB,
     ("tag-db", "DB_HOST"): MARIADB,
     ("tag-db", "DB_PORT"): MARIADB,
+    ("memory-db", "DB_HOST"): CNPG,
+    ("memory-db", "DB_PORT"): CNPG,
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
     ("gateway", "TAG_HOST"): TAG_NOT_IN_PARENT,
     ("gateway", "TAG_PORT"): TAG_NOT_IN_PARENT,
@@ -345,6 +370,8 @@ EDGES_AT_HEAD = frozenset(
         "project→project-db:50051",
         "task→task-db:50051",
         "tag→tag-db:50051",
+        "memory→memory-db:50051",
+        "memory→tag:50052",
         "seeder→project:50052",
         "seeder→iam:50052",
         "httproute/gateway→gateway:8080",

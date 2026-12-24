@@ -48,7 +48,7 @@
 #   helm template yadgar oci://ghcr.io/yadgarhq/charts/yadgar \
 #     --version <your targetRevision> -f values.yaml | less
 #
-# ─── rendering this file OFFLINE needs four flags ────────────────────────────
+# ─── rendering this file OFFLINE needs five flags ────────────────────────────
 #
 # THE PLATFORM LAYER, THE MODULES' AUTOSCALING AND THE THREE DATABASES CARRY
 # RENDER CHECKS, which refuse rather than let an install fail half-way through
@@ -56,14 +56,17 @@
 # helm populates that from a LIVE CLUSTER only — never from a bare `helm
 # template`. So a render of this file with no cluster is refused by the first
 # check it reaches, naming the operator you would have to install. Measured
-# 2026-09-27 on helm 3.18.4 and 4.3.0, dropping one flag at a time: all four are
-# required. `chart/ci/api-versions.txt` declares the same four.
+# 2026-09-27 on helm 3.18.4 and 4.3.0, dropping one flag at a time: all four were
+# required then. Memory P8 adds the fifth, `postgresql.cnpg.io/v1`, which
+# `memory-db`'s CloudNativePG `Cluster` needs. `chart/ci/api-versions.txt`
+# declares the same five.
 #
 #   helm template yadgar chart -f example/values.yaml \
 #     --api-versions cert-manager.io/v1 \
 #     --api-versions gateway.envoyproxy.io/v1alpha1 \
 #     --api-versions k8s.mariadb.com/v1alpha1 \
-#     --api-versions keda.sh/v1alpha1
+#     --api-versions keda.sh/v1alpha1 \
+#     --api-versions postgresql.cnpg.io/v1
 #
 # Against a real cluster there is nothing to pass: Argo renders with the cluster's
 # own API versions, and so does `helm install`.
@@ -433,6 +436,41 @@ tag-db:
     clientAuth: "required"
     clientCaSecret: tag-db-tls
     clientCaSecretKey: ca.crt
+
+# THE MEMORY PAIR (memory P8, K-8 EXPAND). The same keys and values
+# `chart/values.yaml` states for this step, and the same reason: the two example
+# Applications pin a published parent with no `memory`. Each pair moves together:
+#
+#   memory.memoryDb.tls.enabled + memory-db.tls.enabled   (memory → memory-db)
+#   memory.tag.tls.enabled      + tag.tls.enabled         (memory → tag)
+#
+# `memory-client-tls` is presented on both dials; `tag` above requires it.
+# `memory-db.projectValidation.orgGrants` follows `gateway.projectValidation.orgGrants`.
+memory:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  memoryDb:
+    tls:
+      enabled: true
+      clientCertSecret: memory-client-tls
+  tag:
+    tls:
+      enabled: true
+      clientCertSecret: memory-client-tls
+memory-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  projectValidation:
+    mode: "enforcing"
+    orgGrants: "counting"
 
 # THE D35 SEEDER, which writes your organisation's project registry through
 # `project` as one Argo-synced Job (plans/the-d35-seeder.md). These two names are

@@ -709,6 +709,14 @@ read `leaves` at all, so it does not need it.
 {{- if $tagDbClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" "tag-db.tls.clientCaSecret" "name" $tagDbClientCa) -}}
 {{- end -}}
+{{- $memoryClientCa := default "" (default dict (default dict (default dict .Subcharts.memory).Values).tls).clientCaSecret -}}
+{{- if $memoryClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "memory.tls.clientCaSecret" "name" $memoryClientCa) -}}
+{{- end -}}
+{{- $memoryDbClientCa := default "" (default dict (default dict (default dict (index .Subcharts "memory-db")).Values).tls).clientCaSecret -}}
+{{- if $memoryDbClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "memory-db.tls.clientCaSecret" "name" $memoryDbClientCa) -}}
+{{- end -}}
 {{- range $clientCaSecrets -}}
 {{- if eq .name $internalCaName -}}
 {{- $refusals = append $refusals (printf (join "" (list
@@ -836,6 +844,20 @@ configuration, the same false positive `.runs` already closes below for
 {{- $tagCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.tag).Values).tagDb).tls).clientCertSecret -}}
 {{- if $tagCallerSecret -}}
 {{- $clientSecrets = append $clientSecrets (dict "key" "tag.tagDb.tls.clientCertSecret" "name" $tagCallerSecret "runs" true) -}}
+{{- end -}}
+{{/*
+MEMORY P8 ADDS `memory.memoryDb.tls.clientCertSecret` and
+`memory.tag.tls.clientCertSecret`, the leaf `memory` presents on its two dials
+(`memory-client-tls`, CN `memory-caller`), read the same way at the pinned
+`memory` 0.1.1.
+*/}}
+{{- $memoryDbCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).memoryDb).tls).clientCertSecret -}}
+{{- if $memoryDbCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "memory.memoryDb.tls.clientCertSecret" "name" $memoryDbCallerSecret "runs" true) -}}
+{{- end -}}
+{{- $memoryTagCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).clientCertSecret -}}
+{{- if $memoryTagCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "memory.tag.tls.clientCertSecret" "name" $memoryTagCallerSecret "runs" true) -}}
 {{- end -}}
 {{/*
 THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the Secret its Job
@@ -1078,6 +1100,44 @@ CLAUSES AS THE PROJECT PAIR ABOVE. `tag`'s caller in this estate today is
       "tag.tagDb.tls.enabled true and name tag.tagDb.tls.clientCertSecret, or set "
       "tag-db.tls.clientAuth back to \"off\"."))
       $tagDbTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+THE MEMORY PAIR (memory P8, yadgarhq/docs plans/the-memory-module.md). Two
+presenter clauses, the shapes of the tag pair's. `memory-db`'s only caller is
+`memory`, which presents `memory.memoryDb.tls.clientCertSecret`
+(`memory-client-tls`, CN `memory-caller`). `memory` is also a caller of `tag`,
+so a verifying `tag.tls.clientAuth` needs `memory.tag.tls.clientCertSecret`
+too. No clause covers `memory`'s own `tls.clientAuth` yet: its caller is the
+gateway, and the pinned gateway has no `memory` dial until M6, which adds the
+clause with it.
+*/}}
+{{- $memoryDbTls := default dict (default dict (default dict (index .Subcharts "memory-db")).Values).tls -}}
+{{- if and (kindIs "string" $memoryDbTls.clientAuth) (has $memoryDbTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.memory).Values).memoryDb).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).memoryDb).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "memory-db.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "memory — memory-db's only caller in this estate — presents none: "
+      "memory.memoryDb.tls.enabled is %t and memory.memoryDb.tls.clientCertSecret is %q. Set "
+      "memory.memoryDb.tls.enabled true and name memory.memoryDb.tls.clientCertSecret, or set "
+      "memory-db.tls.clientAuth back to \"off\"."))
+      $memoryDbTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{- if and (hasKey .Subcharts "memory") (kindIs "string" $tagTls.clientAuth) (has $tagTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "tag.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "memory — a caller of tag — presents none: memory.tag.tls.enabled is %t and "
+      "memory.tag.tls.clientCertSecret is %q. Set memory.tag.tls.enabled true and name "
+      "memory.tag.tls.clientCertSecret, or set tag.tls.clientAuth back to \"off\"."))
+      $tagTls.clientAuth $callerEnabled $callerSecret) -}}
 {{- end -}}
 {{- end -}}
 
@@ -1379,7 +1439,7 @@ There is no comparison with the gateway's bound: Max ruled a value above it.
 
 {{/*
 THE CALLER'S REQUEST TIMEOUT MUST EXCEED ITS DATABASE MODULE'S POOL WAIT (yaadgaar
-#343, ADR-1006, ADR-1019). `task`, `project`, `iam` and `tag` each dial their `-db` module
+#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag` and `memory` each dial their `-db` module
 over `yadgar-dial` with `<dial>.requestTimeoutSeconds`, a value in the CALLER's
 chart. The `-db` module bounds its pool wait with
 `database.acquireTimeoutSeconds`, a value in ITS chart, and cannot read the
@@ -1402,7 +1462,7 @@ schema and render checks own the type, and a refusal here must never be the firs
 word on a shape they would name better. EQUAL IS REFUSED. Compared as numbers,
 never as strings.
 */}}
-{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") -}}
+{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") -}}
 {{- $caller := index $pair 0 -}}
 {{- $dial := index $pair 1 -}}
 {{- $database := index $pair 2 -}}

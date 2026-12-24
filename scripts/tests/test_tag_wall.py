@@ -571,6 +571,7 @@ THE_CALLER_DATABASE_PAIRS = (
     ("project", "projectDb", "project-db"),
     ("iam", "iamDb", "iam-db"),
     ("tag", "tagDb", "tag-db"),
+    ("memory", "memoryDb", "memory-db"),
 )
 
 

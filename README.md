@@ -33,7 +33,7 @@ a comment on each, for when you change more.
 ```
 chart/Chart.yaml          the ten pins, and nothing else of substance
 chart/values.yaml         the whole-estate defaults, and why each key is stated here
-chart/ci/api-versions.txt the four operator API versions the defaults need offline
+chart/ci/api-versions.txt the five operator API versions the defaults need offline
 chart/templates/          one partial that renders nothing, and it says why
 example/application.yaml  what you commit to your own repository
 example/operators-application.yaml  the four operators it needs; sync it first
@@ -190,7 +190,7 @@ mariadb-operator and KEDA. The chart installs none of them by default
 render check that refuses, naming the operator, rather than letting a sync fail
 half-way. Argo and `helm install` read the API versions from the cluster. An
 offline `helm template` knows only the built-in groups, so a bare render refuses;
-pass the four declared in `chart/ci/api-versions.txt`, and `chart/ci/values.yaml`
+pass the five declared in `chart/ci/api-versions.txt`, and `chart/ci/values.yaml`
 too — it states the twelve `tls.enabled` switches ADR-0845/ADR-0857 are moving
 from each child's own default to no default at all, module by module, plus the
 eight NATS/valkey TLS keys B-L1/B-N3E/B-V3E declared with no default to begin
@@ -337,7 +337,7 @@ fail-closed by design. When `yadgarhq/actions` drops `PUBLISHED_PIN_TESTS`,
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | the parent renders nothing of its own                  | an empty render with every subchart removed                                                                                                                                                                                               |
 | a default install is the whole estate (K1)             | the defaults, with `chart/ci/values.yaml`'s twelve switches and eight NATS/valkey keys riding along, render the adopter values' 89-object set; every example leaf equals its default                                                      |
-| the defaults refuse offline without the operators (K2) | a bare render refuses; dropping any one of the four declared API versions refuses, naming it                                                                                                                                              |
+| the defaults refuse offline without the operators (K2) | a bare render refuses; dropping any one of the five declared API versions refuses, naming it                                                                                                                                              |
 | one module's `create` toggle refuses the whole render  | with every toggle off, `<db>.database.create=true` and no `--api-versions` renders nothing and the refusal names the module and `k8s.mariadb.com/v1alpha1` (yaadgaar #386)                                                                |
 | the `*.require-api` template names are distinct        | read off the vendored subcharts, no name is declared twice, because helm template names are global across the tree (yaadgaar #386)                                                                                                        |
 | the modules alone are 35 objects                       | 4 ConfigMap, 7 Deployment, 1 Job, 7 Service, 8 ServiceAccount, 7 PodDisruptionBudget, 1 HTTPRoute                                                                                                                                         |

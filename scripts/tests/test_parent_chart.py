@@ -54,7 +54,7 @@ form, or that ADR-0803 decided:
    with no values file, `chart/ci/values.yaml`'s twelve `tls.enabled` switches
    riding along (ruling 11, ADR-0845 — the parent's own `values.yaml` states
    none of them), renders exactly what the adopter values render (K1), and
-   refuses offline without the four API versions `chart/ci/api-versions.txt`
+   refuses offline without the five API versions `chart/ci/api-versions.txt`
    declares (K2) — the file every shared gate reads (ADR-0806).
 
 NO SKIPS (ADR-0650). `helm` absent is a failure, not a skip: this suite and the
@@ -148,13 +148,17 @@ CHART = REPO / "chart"
 # Deployment, a Service, a ServiceAccount and a PodDisruptionBudget:
 # Deployment, Service and PodDisruptionBudget 7 -> 9, ServiceAccount 8 -> 10,
 # 35 -> 43 objects.
+#
+# MEMORY P8 MOVED IT: `memory` and `memory-db` are modules with no `condition`,
+# the same four objects each: Deployment, Service and PodDisruptionBudget
+# 9 -> 11, ServiceAccount 10 -> 12, 43 -> 51 objects.
 EXPECTED = {
     "ConfigMap": 4,
-    "Deployment": 9,
+    "Deployment": 11,
     "Job": 1,
-    "Service": 9,
-    "ServiceAccount": 10,
-    "PodDisruptionBudget": 9,
+    "Service": 11,
+    "ServiceAccount": 12,
+    "PodDisruptionBudget": 11,
     "HTTPRoute": 1,
 }
 
@@ -291,20 +295,6 @@ API_VERSIONS = tuple(
     part for group in DECLARED_API_VERSIONS for part in ("--api-versions", group)
 )
 
-# A DECLARED GROUP THE DEFAULTS DO NOT REQUIRE YET, AND WHY IT IS DECLARED ANYWAY
-# (memory P8, yadgarhq/docs plans/the-memory-module.md; yaadgaar #1150).
-# `chart/ci/api-versions.txt` is read by the `helm-lint` hook, so it is hook
-# surface and lands in its own pull request, ahead of the one that adds
-# `memory-db`. `memory-db` with `database.create: true` renders a CloudNativePG
-# `Cluster` behind a render check naming `postgresql.cnpg.io/v1`. Until that
-# dependency lands, no default render needs the group, so K2's red case cannot
-# hold for it. TRANSIENT: `test_k2_a_pending_group_is_not_yet_required` reddens
-# the moment the defaults do require it, and the change that makes them require
-# it deletes this entry.
-PENDING_API_VERSIONS = {
-    "postgresql.cnpg.io/v1": "memory-db is not yet a dependency of this chart (memory P8, chart PR 2)",
-}
-
 # WHAT THE WHOLE ESTATE PLUS ITS PLATFORM LAYER IS, re-measured 2026-09-24 on helm
 # 3.18.4 and 4.3.0 against the nine pins in `chart/Chart.yaml` of that day, `platform`
 # at 0.1.8, the pin of that day. A LITERAL for the same reason `EXPECTED` is one.
@@ -347,12 +337,21 @@ PENDING_API_VERSIONS = {
 # Deployment 8 -> 10, Service 10 -> 12, ServiceAccount 11 -> 13,
 # PodDisruptionBudget 8 -> 10, ScaledObject 7 -> 9, MariaDB 3 -> 4, 89 -> 103
 # objects. Measured 2026-12-23 on helm 4.3.3.
+#
+# MEMORY P8 MOVED IT (yadgarhq/docs plans/the-memory-module.md). `platform`
+# 0.2.35 adds three leaves (`memory-db-tls`, `memory-tls`, `memory-client-tls`):
+# Certificate 18 -> 21. The two modules add a Deployment, a Service, a
+# ServiceAccount, a PodDisruptionBudget and a ScaledObject each, and `memory-db`
+# its CloudNativePG `Cluster`: Deployment 10 -> 12, Service 12 -> 14,
+# ServiceAccount 13 -> 15, PodDisruptionBudget 10 -> 12, ScaledObject 9 -> 11,
+# Cluster 0 -> 1, 103 -> 117 objects. Measured 2026-12-24 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
-    "Certificate": 18,
+    "Certificate": 21,
+    "Cluster": 1,
     "ConfigMap": 5,
-    "Deployment": 10,
+    "Deployment": 12,
     "EnvoyProxy": 1,
     "Gateway": 1,
     "GatewayClass": 1,
@@ -361,15 +360,15 @@ ADOPTER_EXPECTED = {
     "Job": 5,
     "MariaDB": 4,
     "NetworkPolicy": 2,
-    "PodDisruptionBudget": 10,
+    "PodDisruptionBudget": 12,
     "Role": 3,
     "RoleBinding": 3,
-    "ScaledObject": 9,
-    "Service": 12,
-    "ServiceAccount": 13,
+    "ScaledObject": 11,
+    "Service": 14,
+    "ServiceAccount": 15,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 103
+ADOPTER_OBJECTS = 117
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -441,15 +440,15 @@ OBJECTS_PER_PROBE_JOB = 4
 # DISTINCT and six hours from its neighbour, so at most one service restarts per
 # renewal instant.
 #
-# EIGHTEEN OBJECTS AND SEVENTEEN VALUES since tag P6's `platform` added the
-# three tag leaves on `804h`, `810h` and `816h` (fifteen and fourteen before it,
-# from `platform` 0.2.6's `seeder-client-tls` on `798h`), and the
+# TWENTY-ONE OBJECTS AND TWENTY VALUES since memory P8's `platform` 0.2.35 added
+# the three memory leaves on `822h`, `828h` and `834h` (eighteen and seventeen
+# before it, from tag P6's three tag leaves on `804h`, `810h` and `816h`), and the
 # difference is exactly one object
 # contributing no rung: the CA root. It carries a `renewBefore` of its own — one
 # year against a ten-year duration — and nothing mounts it as a serving or client
 # credential, so its renewal re-signs with the same key rather than restarting a
 # service. The set is scoped to the Certificates that are not `isCA`.
-CERTIFICATES_AT_R5 = 18
+CERTIFICATES_AT_R5 = 21
 LADDER = {
     "720h",
     "726h",
@@ -469,6 +468,10 @@ LADDER = {
     "804h",
     "810h",
     "816h",
+    # memory P8: `memory-db-tls`, `memory-tls` and `memory-client-tls`.
+    "822h",
+    "828h",
+    "834h",
 }
 
 # THE PROBE/TOGGLE PAIRS, AND WHY THIS RENDER IS WHERE THEY BECOME ASSERTABLE.
@@ -809,6 +812,14 @@ tag:
   autoscaling:
     enabled: false
 tag-db:
+  autoscaling:
+    enabled: false
+  database:
+    create: false
+memory:
+  autoscaling:
+    enabled: false
+memory-db:
   autoscaling:
     enabled: false
   database:
@@ -1341,15 +1352,17 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Eleven `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled` and nine `autoscaling.enabled`
-# (tag P6's expand step stated three `tls.enabled` here too; its contract
-# step moved them to the adopter sources) — and twelve
-# `create`: eight in `platform` and one `database.create` in each of the four
+# and a bare cluster declares nothing. Seventeen `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled`, eleven `autoscaling.enabled`,
+# and the memory pair's four `tls.enabled` (`memory.tls`, `memory.memoryDb.tls`,
+# `memory.tag.tls`, `memory-db.tls`), which `chart/values.yaml` states only for
+# memory P8's K-8 expand step (tag P6's expand step did the same; its contract
+# step moved them to the adopter sources) — and thirteen
+# `create`: eight in `platform` and one `database.create` in each of the five
 # `-db` charts. Asserted as equalities rather than floors, because a key that
 # stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 11
-CREATE_KEYS_IN_THE_PARENTS_VALUES = 12
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 17
+CREATE_KEYS_IN_THE_PARENTS_VALUES = 13
 
 
 def merged(base: dict, over: dict) -> dict:
@@ -1975,7 +1988,7 @@ def test_an_object_added_to_the_platform_layer_reddens_the_object_set_gate(tmp_p
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 822h\n",
+        "        renewBefore: 840h\n",
     )
     documents = adopter_render("-f", str(values))
     assert len(documents) == ADOPTER_OBJECTS + 1, (
@@ -2136,7 +2149,7 @@ def test_dropping_the_second_preflight_probe_reddens_the_hook_job_and_triple_gat
         "Job": 4,
         "Role": 2,
         "RoleBinding": 2,
-        "ServiceAccount": 12,
+        "ServiceAccount": 14,
     }, (
         f"the flip's kind-level census is {dict(kinds(documents))} and this test "
         f"expects the decomposition its own docstring names: one Job, one Role, "
@@ -2518,6 +2531,19 @@ GRPC_ENFORCE_WITHOUT_PRESENTER_CASES = [
         ['tag-db.tls.clientAuth is "required"', "tag.tagDb.tls.enabled is false"],
         id="tag-db-from-tag",
     ),
+    # MEMORY P8: `memory-db` admits `memory` alone, and `memory` is a second
+    # caller of `tag`, so a verifying `tag` needs memory's leaf as well.
+    pytest.param(
+        "memory-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: memory-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "memory:\n  memoryDb:\n    tls:\n      enabled: false\n",
+        ['memory-db.tls.clientAuth is "required"', "memory.memoryDb.tls.enabled is false"],
+        id="memory-db-from-memory",
+    ),
+    pytest.param(
+        "memory:\n  tag:\n    tls:\n      enabled: false\n",
+        ['tag.tls.clientAuth is "required"', "memory.tag.tls.enabled is false"],
+        id="tag-from-memory",
+    ),
 ]
 
 
@@ -2567,6 +2593,20 @@ EMPTY_CALLER_SECRET_CASES = [
         'tag-db.tls.clientAuth is "required"',
         "tag.tagDb.tls.clientCertSecret is \"\"",
         id="tag-db-from-tag",
+    ),
+    # MEMORY P8: both of memory's dials, each its own key shape.
+    pytest.param(
+        "memory-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: memory-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "memory:\n  memoryDb:\n    tls:\n      enabled: true\n      clientCertSecret: \"\"\n",
+        'memory-db.tls.clientAuth is "required"',
+        "memory.memoryDb.tls.clientCertSecret is \"\"",
+        id="memory-db-from-memory",
+    ),
+    pytest.param(
+        "memory:\n  tag:\n    tls:\n      enabled: true\n      clientCertSecret: \"\"\n",
+        'tag.tls.clientAuth is "required"',
+        "memory.tag.tls.clientCertSecret is \"\"",
+        id="tag-from-memory",
     ),
 ]
 
@@ -2715,6 +2755,18 @@ GRPC_CLIENT_SECRET_TYPO_CASES = [
         "tag:\n  tagDb:\n    tls:\n      clientCertSecret: tga-client-tls\n",
         "tga-client-tls",
         id="tag",
+    ),
+    pytest.param(
+        "memory.memoryDb.tls.clientCertSecret",
+        "memory:\n  memoryDb:\n    tls:\n      clientCertSecret: memroy-client-tls\n",
+        "memroy-client-tls",
+        id="memory-to-memory-db",
+    ),
+    pytest.param(
+        "memory.tag.tls.clientCertSecret",
+        "memory:\n  tag:\n    tls:\n      clientCertSecret: memroy-client-tls\n",
+        "memroy-client-tls",
+        id="memory-to-tag",
     ),
     # THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the parent
     # defaults it to `seeder-client-tls`, which `platform` 0.2.6 issues, and a
@@ -2939,6 +2991,16 @@ GRPC_SERVER_CLIENT_CA_SECRET_KEYS = [
         "tag-db.tls.clientCaSecret",
         "tag-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
         id="tag-db",
+    ),
+    pytest.param(
+        "memory.tls.clientCaSecret",
+        "memory:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="memory",
+    ),
+    pytest.param(
+        "memory-db.tls.clientCaSecret",
+        "memory-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="memory-db",
     ),
 ]
 
@@ -3481,13 +3543,13 @@ def test_a_sixteenth_certificate_reddens_the_ladder_gate(tmp_path: Path) -> None
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 822h\n",
+        "        renewBefore: 840h\n",
     )
     failures = ladder_failures(
         adopter_render("-f", str(values)), CERTIFICATES_AT_R5, LADDER
     )
     assert failures, "an extra Certificate did not redden the ladder gate"
-    assert "expected 18 Certificate objects, found 19" in "\n".join(failures), failures
+    assert "expected 21 Certificate objects, found 22" in "\n".join(failures), failures
 
 
 def test_two_leaves_sharing_a_rung_redden_the_ladder_gate(tmp_path: Path) -> None:
@@ -3542,8 +3604,20 @@ def probes_declared(documents: list[dict]) -> list[str]:
     return found.group("probes").split()
 
 
-AUTOSCALING_MODULES = ("gateway", "iam", "iam-db", "project", "project-db", "tag", "tag-db", "task", "task-db")
-DATABASE_MODULES = ("iam-db", "project-db", "tag-db", "task-db")
+AUTOSCALING_MODULES = (
+    "gateway",
+    "iam",
+    "iam-db",
+    "memory",
+    "memory-db",
+    "project",
+    "project-db",
+    "tag",
+    "tag-db",
+    "task",
+    "task-db",
+)
+DATABASE_MODULES = ("iam-db", "memory-db", "project-db", "tag-db", "task-db")
 
 
 # THE OFF END OF EACH PAIR. It moves BOTH members, which is what makes it the
@@ -3599,7 +3673,7 @@ def prometheus_address_failures(documents: list[dict]) -> list[str]:
     }
     failures = []
     if sorted(queried) != sorted(AUTOSCALING_MODULES):
-        failures.append(f"ScaledObjects render for {sorted(queried)}, not the nine modules")
+        failures.append(f"ScaledObjects render for {sorted(queried)}, not the eleven modules")
     failures += [
         f"`{name}` queries {addresses} and the preflight probes {probed}"
         for name, addresses in sorted(queried.items())
@@ -5320,6 +5394,8 @@ DEFAULT_CRD_BEARING = {
     ("gateway.networking.k8s.io", "HTTPRoute"),
     ("k8s.mariadb.com", "MariaDB"),
     ("keda.sh", "ScaledObject"),
+    # memory P8: `memory-db`'s CloudNativePG `Cluster` (`database.create`).
+    ("postgresql.cnpg.io", "Cluster"),
 }
 
 
@@ -5516,8 +5592,6 @@ def test_k2_every_declared_group_is_required_by_the_defaults() -> None:
     the render refuses, naming the group that was dropped.
     """
     for dropped in DECLARED_API_VERSIONS:
-        if dropped in PENDING_API_VERSIONS:
-            continue
         flags = [
             part
             for group in DECLARED_API_VERSIONS
@@ -5529,28 +5603,6 @@ def test_k2_every_declared_group_is_required_by_the_defaults() -> None:
         assert THE_RENDER_CHECK_REFUSAL in result.stderr and dropped in result.stderr, (
             dropped,
             result.stderr,
-        )
-
-
-def test_k2_a_pending_group_is_not_yet_required() -> None:
-    """THE TRIPWIRE FOR `PENDING_API_VERSIONS`: each pending group is declared and not yet required.
-
-    It reddens when the defaults start to refuse a render without the group. The
-    change that does that (memory P8's chart PR, which adds `memory-db`) must
-    delete the entry, so K2's red case covers the group again.
-    """
-    assert set(PENDING_API_VERSIONS) <= set(DECLARED_API_VERSIONS), PENDING_API_VERSIONS
-    for pending in PENDING_API_VERSIONS:
-        flags = [
-            part
-            for group in DECLARED_API_VERSIONS
-            if group != pending
-            for part in ("--api-versions", group)
-        ]
-        result = helm("template", "yadgar", str(CHART), *flags, "-f", str(EXPLICIT_TLS))
-        assert result.returncode == 0, (
-            f"the defaults now require {pending}: delete it from PENDING_API_VERSIONS "
-            f"({PENDING_API_VERSIONS[pending]}). {result.stderr}"
         )
 
 
@@ -7593,8 +7645,21 @@ def test_the_operators_example_installs_prometheus_where_the_modules_query_it(
     assert PROMETHEUS_SERVICE in services, services
     name, namespace = PROMETHEUS_SERVICE
     with tarfile.open(pinned, "r:gz") as archive:
+        bundled = set(archive.getnames())
+        # THE PIN MAY PREDATE A MODULE THIS HEAD ADDS (memory P8: `memory` and
+        # `memory-db` join `AUTOSCALING_MODULES` before the examples pin a parent
+        # that bundles them; tag P6 did the same). Such a module is read from
+        # HEAD's own vendored chart instead, so every module is still checked;
+        # only the source of its default moves.
         for module in AUTOSCALING_MODULES:
-            values = yaml.safe_load(archive.extractfile(f"yadgar/charts/{module}/values.yaml").read())
+            member = f"yadgar/charts/{module}/values.yaml"
+            if member in bundled:
+                values = yaml.safe_load(archive.extractfile(member).read())
+            else:
+                tarballs = sorted((CHART / "charts").glob(f"{module}-[0-9]*.tgz"))
+                assert len(tarballs) == 1, (module, tarballs)
+                with tarfile.open(tarballs[0], "r:gz") as vendored:
+                    values = yaml.safe_load(vendored.extractfile(f"{module}/values.yaml").read())
             assert values["autoscaling"]["prometheusAddress"] == f"http://{name}.{namespace}.svc.cluster.local", module
 
 
@@ -8414,7 +8479,7 @@ AVAILABILITY_KEYS = (
     ("topologySpread", "whenUnsatisfiable"),
     ("topologySpread", "topologyKey"),
 )
-DB_CHARTS = ("iam-db", "project-db", "tag-db", "task-db")
+DB_CHARTS = ("iam-db", "memory-db", "project-db", "tag-db", "task-db")
 
 
 def vendored_values(module: str) -> dict:
