@@ -168,6 +168,17 @@ spec:
           tag:
             tls:
               enabled: true
+          # THE DIAL TO `memory` (memory M6, K-8's fixture step). gateway 0.18.2
+          # (gateway#268) declares these keys and renders nothing from them. The
+          # gateway release that carries #267 dials `memory` and requires all three
+          # with no chart default.
+          # `platform` mints the `memory-tls` leaf and `memory` serves TLS on it
+          # (`memory.tls.enabled`), so the dial is TLS too.
+          memory:
+            host: memory
+            tls:
+              enabled: true
+              caSecret: memory-tls
           # THE BROKER AND CACHE DIALS (B-P2, K-8's "fixture" step). `platform`
           # declares these but renders neither hop yet, so `true` is refused.
           # See `example/values.yaml` for the full comment.
