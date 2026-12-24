@@ -44,7 +44,7 @@ happens to be. Its row:
 
 | gate | render | expected | constructed red |
 | --- | --- | --- | --- |
-| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 15 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
+| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 16 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
 
 NATS AND VALKEY ARE EDGES; MARIADB IS CHECKED AGAINST ITS CR. The gateway and iam dial
 NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
@@ -166,6 +166,9 @@ ADAPTERS: dict[str, Module] = {
                     grpc("TASK", "gateway.task.host, gateway.task.port, gateway.task.tls.enabled"),
                     grpc("IAM", "gateway.iam.host, gateway.iam.port, gateway.iam.tls.enabled"),
                     grpc("PROJECT", "gateway.project.host, gateway.project.port, gateway.project.tls.enabled"),
+                    # memory M6 (gateway#267, gateway 0.19.0): the gateway's memory
+                    # dial; memory P8 swapped the MEMORY_NOT_YET exclusion for this row.
+                    grpc("MEMORY", "gateway.memory.host, gateway.memory.port, gateway.memory.tls.enabled"),
                     Dial("url", ("NATS_URL",), "flag:NATS_TLS_ENABLED", "gateway.nats.url, gateway.nats.tls.enabled"),
                     # A TLS DIAL GOES TO 6380, NOT TO THE ADDRESS'S PORT:
                     # gateway `src/limit/valkey.rs` `const TLS_PORT: u16 = 6380`
@@ -330,14 +333,6 @@ TAG_NOT_IN_PARENT = (
     "land before that pin. The pin that carries gateway#261 replaces this entry with a gateway Dial "
     "adapter (`tag.host`, `tag.port`, `tag.tls.enabled`) and the `gateway→tag:50052` edge"
 )
-MEMORY_NOT_YET = (
-    "the gateway's `memory` dial (memory M6, gateway#267): `memory` IS a dependency of this chart since "
-    "memory P8, but the pinned `gateway` (0.18.2, the expand) renders no `MEMORY_*` env yet; only "
-    "gateway#267's release does. An adapter row naming env the render does not set is itself a failure, "
-    "so the row cannot land before that pin. The pin that carries gateway#267 replaces this entry with a "
-    "gateway Dial adapter (`memory.host`, `memory.port`, `memory.tls.enabled`) and the "
-    "`gateway→memory:50052` edge"
-)
 CNPG = (
     "PostgreSQL dial: CloudNativePG creates the `<cluster>-rw` Service (`memory-db-pg-rw` at memory-db 0.2.0) "
     "from the `Cluster` at runtime, so no Service is in the render to check the port against; with "
@@ -358,8 +353,6 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
     ("gateway", "TAG_HOST"): TAG_NOT_IN_PARENT,
     ("gateway", "TAG_PORT"): TAG_NOT_IN_PARENT,
-    ("gateway", "MEMORY_HOST"): MEMORY_NOT_YET,
-    ("gateway", "MEMORY_PORT"): MEMORY_NOT_YET,
 }
 
 # WHAT AN ENV VAR NAMED LIKE A DIAL LOOKS LIKE. `METRICS_LISTEN` and `LISTEN`
@@ -374,6 +367,7 @@ EDGES_AT_HEAD = frozenset(
         "gateway→task:50052",
         "gateway→iam:50052",
         "gateway→project:50052",
+        "gateway→memory:50052",
         "gateway→nats:4222",
         "gateway→valkey:6379",
         "iam→iam-db:50051",
