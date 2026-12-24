@@ -6,14 +6,15 @@
 # twelve `tls.enabled` switches — two things THIS file leaves to the adopter on
 # purpose (ruling 11, ADR-0845) — and the suite holds the two files equal (K1).
 #
-# THE DEFAULTS NEED FOUR OPERATORS IN THE CLUSTER: cert-manager, Envoy Gateway,
-# mariadb-operator and KEDA. The charts install none of them by default, and
+# THE DEFAULTS NEED FIVE OPERATORS IN THE CLUSTER: cert-manager, Envoy Gateway,
+# mariadb-operator, KEDA and CloudNativePG (memory P8: `memory-db`'s `Cluster`).
+# The charts install none of them by default, and
 # every chart that uses one carries a render check that refuses, naming the
 # operator, rather than letting a sync fail half-way with `no matches for kind`.
 # Against a real cluster Argo and `helm install` fill the API versions from the
 # cluster itself. OFFLINE, helm knows only the built-in groups, so a bare
 # `helm template chart` REFUSES. `ci/api-versions.txt` beside this file declares
-# the four API versions, and every shared gate in `yadgarhq/actions` that renders
+# the five API versions, and every shared gate in `yadgarhq/actions` that renders
 # this chart offline passes them as `--api-versions` (ADR-0806), and passes
 # `ci/values.yaml` too — its twelve `tls.enabled` switches are moving, module by
 # module (ADR-0845, ADR-0857), from each child's own default to no default at
@@ -203,6 +204,54 @@ tag-db:
     enabled: true
   database:
     create: true
+# ─── the memory pair (memory P8, K-8 EXPAND; ADR-0857) ───────────────────────
+#
+# THE ONE PLACE THIS FILE STATES A MODULE'S `tls.*`, AND IT IS TEMPORARY, as the
+# tag pair's was in tag P6 (chart#126). `memory` and `memory-db` arrive with
+# `tls.enabled` and `tls.clientAuth` required and undefaulted, and the two
+# example Applications and `chart/ci/values.yaml` are rendered against a
+# PUBLISHED parent that declares no `memory` key, so none of them can state the
+# switches in the change that adds the dependency. This block is the expand
+# step: TLS on, `clientAuth: "off"` (the one mode the D80 pass survives when it
+# flips every `enabled` key false), and `memory-client-tls` (CN `memory-caller`,
+# platform 0.2.35) presented on both of memory's dials, because `tag` already
+# verifies a caller's certificate wherever an adopter states `required`.
+# `memory`'s own `"required"` waits for the gateway's dial to `memory` (M6): until
+# then nothing in this chart can present to it. The contract step moves these
+# keys into the adopter sources and deletes them here. `yadgarhq/argocd` states
+# the live posture itself.
+#
+# `memory-db.projectValidation` (ADR-1672, MO17 (a)): `mode` is `enforcing`,
+# because the gateway resolves every name against the registry since 0.17.0 and
+# keeps no `mode` of its own; `orgGrants` is the gateway's own value, its chart
+# default `counting`. With either one `counting`, memory-db serves a PROJECT
+# memory to its owner only. Move `orgGrants` with `gateway.projectValidation.orgGrants`
+# (yaadgaar #1145).
+memory:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  memoryDb:
+    tls:
+      enabled: true
+      clientCertSecret: memory-client-tls
+  tag:
+    tls:
+      enabled: true
+      clientCertSecret: memory-client-tls
+memory-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  projectValidation:
+    mode: "enforcing"
+    orgGrants: "counting"
 
 # ─── the D35 seeder's transport (plans/the-d35-seeder.md stage 6) ────────────
 #
