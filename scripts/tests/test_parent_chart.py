@@ -285,10 +285,25 @@ DECLARED_API_VERSIONS = (
     "gateway.envoyproxy.io/v1alpha1",
     "k8s.mariadb.com/v1alpha1",
     "keda.sh/v1alpha1",
+    "postgresql.cnpg.io/v1",
 )
 API_VERSIONS = tuple(
     part for group in DECLARED_API_VERSIONS for part in ("--api-versions", group)
 )
+
+# A DECLARED GROUP THE DEFAULTS DO NOT REQUIRE YET, AND WHY IT IS DECLARED ANYWAY
+# (memory P8, yadgarhq/docs plans/the-memory-module.md; yaadgaar #1150).
+# `chart/ci/api-versions.txt` is read by the `helm-lint` hook, so it is hook
+# surface and lands in its own pull request, ahead of the one that adds
+# `memory-db`. `memory-db` with `database.create: true` renders a CloudNativePG
+# `Cluster` behind a render check naming `postgresql.cnpg.io/v1`. Until that
+# dependency lands, no default render needs the group, so K2's red case cannot
+# hold for it. TRANSIENT: `test_k2_a_pending_group_is_not_yet_required` reddens
+# the moment the defaults do require it, and the change that makes them require
+# it deletes this entry.
+PENDING_API_VERSIONS = {
+    "postgresql.cnpg.io/v1": "memory-db is not yet a dependency of this chart (memory P8, chart PR 2)",
+}
 
 # WHAT THE WHOLE ESTATE PLUS ITS PLATFORM LAYER IS, re-measured 2026-09-24 on helm
 # 3.18.4 and 4.3.0 against the nine pins in `chart/Chart.yaml` of that day, `platform`
@@ -5501,6 +5516,8 @@ def test_k2_every_declared_group_is_required_by_the_defaults() -> None:
     the render refuses, naming the group that was dropped.
     """
     for dropped in DECLARED_API_VERSIONS:
+        if dropped in PENDING_API_VERSIONS:
+            continue
         flags = [
             part
             for group in DECLARED_API_VERSIONS
@@ -5512,6 +5529,28 @@ def test_k2_every_declared_group_is_required_by_the_defaults() -> None:
         assert THE_RENDER_CHECK_REFUSAL in result.stderr and dropped in result.stderr, (
             dropped,
             result.stderr,
+        )
+
+
+def test_k2_a_pending_group_is_not_yet_required() -> None:
+    """THE TRIPWIRE FOR `PENDING_API_VERSIONS`: each pending group is declared and not yet required.
+
+    It reddens when the defaults start to refuse a render without the group. The
+    change that does that (memory P8's chart PR, which adds `memory-db`) must
+    delete the entry, so K2's red case covers the group again.
+    """
+    assert set(PENDING_API_VERSIONS) <= set(DECLARED_API_VERSIONS), PENDING_API_VERSIONS
+    for pending in PENDING_API_VERSIONS:
+        flags = [
+            part
+            for group in DECLARED_API_VERSIONS
+            if group != pending
+            for part in ("--api-versions", group)
+        ]
+        result = helm("template", "yadgar", str(CHART), *flags, "-f", str(EXPLICIT_TLS))
+        assert result.returncode == 0, (
+            f"the defaults now require {pending}: delete it from PENDING_API_VERSIONS "
+            f"({PENDING_API_VERSIONS[pending]}). {result.stderr}"
         )
 
 
