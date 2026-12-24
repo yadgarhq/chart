@@ -5289,6 +5289,14 @@ ADOPTER_ONLY_KEYS = {
     # `tag.tls.enabled`; the contract (gateway#261) makes it required with no
     # default, so the parent's `values.yaml` must not write it either.
     "gateway.tag.tls.enabled",
+    # Memory M6, K-8's "fixture" step: `gateway` 0.18.2 (gateway#268) declares
+    # the three keys the contract (gateway#267) requires with no chart default:
+    # `memory.host` (ADR-0705 R-c), `memory.tls.enabled` (ADR-0845) and
+    # `memory.tls.caSecret` (R-a). The parent's `values.yaml` must not write
+    # them either (`MEMORY_DIAL_KEYS` below).
+    "gateway.memory.host",
+    "gateway.memory.tls.enabled",
+    "gateway.memory.tls.caSecret",
     "iam.nats.tls.enabled",
     "platform.nats.tls.enabled",
     "platform.nats.tls.clientAuth",
@@ -6855,6 +6863,17 @@ assert len(MTLS_POSTURE_KEYS) == 21, sorted(MTLS_POSTURE_KEYS)  # sixteen, and t
 TAG_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".tag.tls." in key}
 assert TAG_TLS_KEYS == {"gateway.tag.tls.enabled"}, sorted(TAG_TLS_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (memory M6, K-8's
+# "fixture" step): the gateway's dial to `memory`, which `gateway` 0.18.2
+# declares and the M6 contract requires with no chart default. A SEPARATE
+# constant for `TAG_TLS_KEYS`' reason.
+MEMORY_DIAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("gateway.memory.")}
+assert MEMORY_DIAL_KEYS == {
+    "gateway.memory.host",
+    "gateway.memory.tls.enabled",
+    "gateway.memory.tls.caSecret",
+}, sorted(MEMORY_DIAL_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
 # exception list `default_disagreements` walks past (the two edge-issuer keys,
 # the eight NATS/valkey keys above, the six `clientAuth` keys above, the five
@@ -6864,7 +6883,7 @@ assert TAG_TLS_KEYS == {"gateway.tag.tls.enabled"}, sorted(TAG_TLS_KEYS)
 TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS
+} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS
 assert len(TWELVE_TLS_SWITCHES) == 15, sorted(TWELVE_TLS_SWITCHES)  # twelve, and the tag pair's three (tag P6)
 
 
@@ -6882,6 +6901,29 @@ def test_the_tag_tls_switch_is_true_in_every_adopter_source() -> None:
         sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
     stated = {name: value_at(values, "gateway.tag.tls.enabled") for name, values in sources.items()}
     assert stated == {name: True for name in sources}, stated
+
+
+def test_the_memory_dial_is_stated_in_every_adopter_source() -> None:
+    """Memory M6, K-8's fixture: `gateway.memory` is stated in
+    `example/values.yaml`, both parent examples and `chart/ci/values.yaml` at the
+    values the contract (gateway#267) needs: `host: memory`, `tls.enabled: true`
+    and `tls.caSecret: memory-tls`. `platform` mints the `memory-tls` leaf and
+    `memory` serves TLS on it (`memory.tls.enabled`), so the dial and the
+    listener agree, as for `tag`.
+    """
+    sources = {
+        "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
+        "chart/ci/values.yaml": yaml.safe_load(EXPLICIT_TLS.read_text()),
+    }
+    for name, document in parent_examples().items():
+        sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
+    want = {
+        "gateway.memory.host": "memory",
+        "gateway.memory.tls.enabled": True,
+        "gateway.memory.tls.caSecret": "memory-tls",
+    }
+    stated = {name: {k: value_at(values, k) for k in want} for name, values in sources.items()}
+    assert stated == {name: want for name in sources}, stated
 
 
 def twelve_switches_of(values: dict) -> dict[str, object]:
