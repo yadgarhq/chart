@@ -544,6 +544,7 @@ THE_OPERATOR_DISPLAY_NAMES = {
     "envoyGateway": "Envoy Gateway",
     "argoCd": "Argo CD",
     "prometheus": "Prometheus",
+    "cloudnativePg": "CloudNativePG",
 }
 
 

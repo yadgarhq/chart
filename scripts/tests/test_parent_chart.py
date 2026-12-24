@@ -1100,8 +1100,15 @@ def test_the_directory_and_the_package_render_the_same_objects(packaged: Path, m
 # the parent's own `dependencies:` cannot see one level down, let alone two, so a
 # subchart of a subchart could go missing with every named assertion still green —
 # and `helm install` resolves nothing, so the adopter meets it and nobody else does.
+#
+# `platform` 0.2.34 ADDED TWO (memory P10a, ADR-1638): the `cloudnative-pg`
+# operator and the `cluster` dashboard chart it vendors from
+# `cloudnative-pg/grafana-dashboards`. Download weight again, under the same
+# `condition:` shape, off by default; the installed objects do not move.
 NESTED_SUBCHART_MEMBERS = [
     "yadgar/charts/platform/charts/nats/Chart.yaml",
+    "yadgar/charts/platform/charts/cloudnative-pg/Chart.yaml",
+    "yadgar/charts/platform/charts/cloudnative-pg/charts/cluster/Chart.yaml",
     "yadgar/charts/platform/charts/argo-cd/Chart.yaml",
     "yadgar/charts/platform/charts/argo-cd/charts/redis-ha/Chart.yaml",
     "yadgar/charts/platform/charts/cert-manager/Chart.yaml",
@@ -4274,6 +4281,7 @@ THE_OPERATOR_SUB_KEYS = (
     "envoyGateway",
     "argoCd",
     "prometheus",
+    "cloudnativePg",
 )
 
 # K-8 STEP 2, THE FIXTURE FOR AN OPERATOR `platform` IS ABOUT TO DECLARE
@@ -4292,7 +4300,11 @@ THE_OPERATOR_SUB_KEYS = (
 # `THE_OPERATOR_SUB_KEYS`, names it in `_validate.tpl`'s operator refusals and
 # empties this tuple. `test_a_pending_operator_is_not_yet_a_known_one` keeps
 # the two tuples apart.
-THE_PENDING_OPERATOR_SUB_KEYS = ("cloudnativePg",)
+#
+# EMPTY SINCE `platform` 0.2.34, the pin that declares CloudNativePG: the
+# contract change moved `cloudnativePg` into `THE_OPERATOR_SUB_KEYS` above. The
+# tuple and its subtraction stay for the next operator `platform` adds.
+THE_PENDING_OPERATOR_SUB_KEYS: tuple[str, ...] = ()
 
 
 def vendored_platform_chart(chart: Path, destination: Path) -> Path:

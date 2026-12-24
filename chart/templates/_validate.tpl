@@ -105,7 +105,7 @@ the point: the install does not half-happen.
 {{/*
 ADR-0787, AND THE ONE REFUSAL IN THIS FILE THAT SITS OUTSIDE THE `$creating`
 GUARD. ADR-0787 rules that `platform` MAY install the third-party operators
-— cert-manager, KEDA, mariadb-operator, Envoy Gateway, Argo CD and Prometheus — cluster-wide
+— cert-manager, KEDA, mariadb-operator, CloudNativePG, Envoy Gateway, Argo CD and Prometheus — cluster-wide
 behind `operators.create`, DEFAULT FALSE, in a release of its own. It is not a
 path this parent chart offers, and this clause is what says so at render time
 instead of letting an adopter find out half-way through an apply.
@@ -159,8 +159,9 @@ present entry other than `create` that is not a mapping is refused by name
 register key then decides, so `certManager: true` with `create: false` installs
 nothing and tells nobody.
 
-THE SIX NAMES ARE `certManager`, `keda`, `mariadbOperator`, `envoyGateway`, `argoCd`
-and `prometheus` (`prometheus` joined the other five at `platform` 0.1.21), AND THEY
+THE SEVEN NAMES ARE `certManager`, `keda`, `mariadbOperator`, `envoyGateway`, `argoCd`,
+`prometheus` (joined the other five at `platform` 0.1.21) and `cloudnativePg` (joined
+at `platform` 0.2.34, memory P10a), AND THEY
 ARE READ OFF THE PIN. `platform` 0.2.18 — the version `Chart.yaml` pins today —
 declares one `condition: operators.<name>.create,operators.create` per operator in
 its own `Chart.yaml`, and `test_the_operator_sub_keys_are_the_ones_the_pinned_platform_declares`
@@ -242,7 +243,8 @@ says what is wrong and claims nothing about that.
 {{- $refusals = append $refusals (printf (join "" (list
       "platform.operators is a %s rather than a mapping, so no operators key can be read out of it. "
       "This parent chart offers no operators path at all: ADR-0787 rules that `platform` installs "
-      "cert-manager, KEDA, mariadb-operator, Envoy Gateway, Argo CD and Prometheus behind operators.create, "
+      "cert-manager, KEDA, mariadb-operator, CloudNativePG, Envoy Gateway, Argo CD and Prometheus behind "
+      "operators.create, "
       "default false, in a release of its own. Remove platform.operators from this values file."))
       $operatorsShape) -}}
 {{- else -}}
@@ -288,7 +290,7 @@ says what is wrong and claims nothing about that.
 {{- $operatorsAsked := join ", " $operatorKeys -}}
 {{- $refusals = append $refusals (printf (join "" (list
       "%s asks this parent chart to install third-party operators, and the parent offers no such "
-      "path. ADR-0787 rules that `platform` MAY install cert-manager, KEDA, mariadb-operator, Envoy "
+      "path. ADR-0787 rules that `platform` MAY install cert-manager, KEDA, mariadb-operator, CloudNativePG, Envoy "
       "Gateway, Argo CD and Prometheus cluster-wide behind operators.create, default false, in a RELEASE OF ITS "
       "OWN installed before this one. One release cannot do both: an operator's CRDs and the objects "
       "that need them land in a single apply, so the objects are applied against definitions that do "
