@@ -331,9 +331,10 @@ TAG_NOT_IN_PARENT = (
     "adapter (`tag.host`, `tag.port`, `tag.tls.enabled`) and the `gateway→tag:50052` edge"
 )
 CNPG = (
-    "PostgreSQL dial: CloudNativePG creates the `<cluster>-rw` Service from the `Cluster` at runtime, so no "
-    "Service is in the render to check the port against; with `database.create` true `memory-db` names its "
-    "Cluster from `database.host` less `-rw`, so the two cannot disagree (memory P8)"
+    "PostgreSQL dial: CloudNativePG creates the `<cluster>-rw` Service (`memory-db-pg-rw` at memory-db 0.2.0) "
+    "from the `Cluster` at runtime, so no Service is in the render to check the port against; with "
+    "`database.create` true `memory-db` names its Cluster from `database.host` less `-rw` (`memory-db-pg`), so "
+    "the two cannot disagree, and it refuses a Cluster name equal to its own ServiceAccount's (memory P8)"
 )
 ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("iam-db", "DB_HOST"): MARIADB,

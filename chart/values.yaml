@@ -6,8 +6,9 @@
 # twelve `tls.enabled` switches — two things THIS file leaves to the adopter on
 # purpose (ruling 11, ADR-0845) — and the suite holds the two files equal (K1).
 #
-# THE DEFAULTS NEED FOUR OPERATORS IN THE CLUSTER: cert-manager, Envoy Gateway,
-# mariadb-operator and KEDA. The charts install none of them by default, and
+# THE DEFAULTS NEED FIVE OPERATORS IN THE CLUSTER: cert-manager, Envoy Gateway,
+# mariadb-operator, KEDA and CloudNativePG (memory P8: `memory-db`'s `Cluster`).
+# The charts install none of them by default, and
 # every chart that uses one carries a render check that refuses, naming the
 # operator, rather than letting a sync fail half-way with `no matches for kind`.
 # Against a real cluster Argo and `helm install` fill the API versions from the

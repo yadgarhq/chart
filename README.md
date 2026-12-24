@@ -31,23 +31,23 @@ a comment on each, for when you change more.
 ## What it contains, and what it deliberately does not
 
 ```
-chart/Chart.yaml          the ten pins, and nothing else of substance
+chart/Chart.yaml          the fourteen pins, and nothing else of substance
 chart/values.yaml         the whole-estate defaults, and why each key is stated here
 chart/ci/api-versions.txt the five operator API versions the defaults need offline
 chart/templates/          one partial that renders nothing, and it says why
 example/application.yaml  what you commit to your own repository
-example/operators-application.yaml  the four operators it needs; sync it first
+example/operators-application.yaml  the five operators it needs; sync it first
 example/kind/             the same install on a kind cluster: NodePort edge, kind config
 example/values.yaml       how you set a module's knob from your own repository
 bootstrap/kind-up.sh      one command from a clean Debian/Ubuntu host to a first admin on kind
 ```
 
 `chart/charts/` and `chart/Chart.lock` are not in that list, and not in the
-repository: per ADR-0725 the release pipeline resolves the ten pins at
+repository: per ADR-0725 the release pipeline resolves the fourteen pins at
 package time (`helm package chart -u`), so nothing here is ever committed.
 `chart/charts/` is git-ignored the same way `yadgarhq/config`'s is.
 
-**It renders no objects of its own.** Every one of the 89 objects a default
+**It renders no objects of its own.** Every one of the 117 objects a default
 install produces comes from one of the module charts or the platform layer, each reviewed, gated
 and released in its own repository. A parent that rendered a Deployment or a
 ConfigMap of its own would be a ninth module nobody declared, and ADR-0723 names
@@ -166,8 +166,8 @@ enrol an admin who already holds a credential (ADR-0655).
 
 **The whole estate** (ADR-0803 step B6): every module, the platform layer
 (`yadgarhq/platform` — internal CA and its leaves, the edge leaf, the Gateway
-listener, Valkey, NATS and the bootstrap Jobs), autoscaling in all seven modules
-and a database in each of the three `-db` modules. 89 objects with
+listener, Valkey, NATS and the bootstrap Jobs), autoscaling in all eleven modules
+and a database in each of the five `-db` modules. 117 objects with
 `chart/ci/values.yaml`. `example/values.yaml` restates the same defaults, plus
 `chart/ci/values.yaml`'s twelve `tls.enabled` switches (ruling 11, ADR-0845 — the
 parent's own `values.yaml` states none of them) and its eight NATS/valkey TLS
@@ -184,8 +184,8 @@ with every `enabled` key false and a verifying listener needs TLS on. The postur
 moves no object. A running estate on the older `"off"` examples steps through
 `"optional"` before `"required"` (ADR-0884).
 
-**Four operators must already run in the cluster**: cert-manager, Envoy Gateway,
-mariadb-operator and KEDA. The chart installs none of them by default
+**Five operators must already run in the cluster**: cert-manager, Envoy Gateway,
+mariadb-operator, KEDA and CloudNativePG. The chart installs none of them by default
 (`platform.operators.create` stays false). Each chart that uses one carries a
 render check that refuses, naming the operator, rather than letting a sync fail
 half-way. Argo and `helm install` read the API versions from the cluster. An
@@ -336,7 +336,7 @@ fail-closed by design. When `yadgarhq/actions` drops `PUBLISHED_PIN_TESTS`,
 | what                                                   | asserted as                                                                                                                                                                                                                               |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | the parent renders nothing of its own                  | an empty render with every subchart removed                                                                                                                                                                                               |
-| a default install is the whole estate (K1)             | the defaults, with `chart/ci/values.yaml`'s twelve switches and eight NATS/valkey keys riding along, render the adopter values' 89-object set; every example leaf equals its default                                                      |
+| a default install is the whole estate (K1)             | the defaults, with `chart/ci/values.yaml`'s twelve switches and eight NATS/valkey keys riding along, render the adopter values' 117-object set; every example leaf equals its default                                                     |
 | the defaults refuse offline without the operators (K2) | a bare render refuses; dropping any one of the five declared API versions refuses, naming it                                                                                                                                              |
 | one module's `create` toggle refuses the whole render  | with every toggle off, `<db>.database.create=true` and no `--api-versions` renders nothing and the refusal names the module and `k8s.mariadb.com/v1alpha1` (yaadgaar #386)                                                                |
 | the `*.require-api` template names are distinct        | read off the vendored subcharts, no name is declared twice, because helm template names are global across the tree (yaadgaar #386)                                                                                                        |

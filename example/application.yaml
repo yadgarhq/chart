@@ -10,12 +10,12 @@
 # `targetRevision` below moves the whole estate to a set of versions that were
 # released together.
 #
-# FOUR OPERATORS AND A PROMETHEUS MUST ALREADY RUN IN THE CLUSTER: cert-manager,
-# Envoy Gateway, mariadb-operator and KEDA, and a Prometheus server at the address
+# FIVE OPERATORS AND A PROMETHEUS MUST ALREADY RUN IN THE CLUSTER: cert-manager,
+# Envoy Gateway, mariadb-operator, KEDA and CloudNativePG, and a Prometheus server at the address
 # the modules' ScaledObjects query. The chart installs none of them. Without an
 # operator, the sync fails at a render check that names it, before any object is
 # applied; without the Prometheus, the preflight names it.
-# `operators-application.yaml` beside this file installs all five; sync it first. On a kind cluster use `kind/application.yaml` instead of this
+# `operators-application.yaml` beside this file installs all six; sync it first. On a kind cluster use `kind/application.yaml` instead of this
 # file.
 #
 # THIS FILE IS A REFERENCE, NOT A LIVE MANIFEST. Nothing in this repository syncs
