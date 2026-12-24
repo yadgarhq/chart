@@ -4276,6 +4276,24 @@ THE_OPERATOR_SUB_KEYS = (
     "prometheus",
 )
 
+# K-8 STEP 2, THE FIXTURE FOR AN OPERATOR `platform` IS ABOUT TO DECLARE
+# (memory P10a, ADR-1638). `platform` adds the CloudNativePG operator under
+# `condition: operators.cloudnativePg.create,operators.create`, and
+# `parent_bump.py` pins that release here with no PR CI. The equality below
+# would redden on that pin, and `platform`'s own `pre_pin_parent` job runs this
+# file against the candidate, so it refuses the platform pull request until
+# this lands first.
+#
+# A PENDING KEY IS ONE THE PINNED `platform` MAY OR MAY NOT DECLARE YET. It is
+# NOT in `THE_OPERATOR_SUB_KEYS`: `test_tag_wall.py` builds one refusal render
+# per member there, and `platform` 0.2.33's closed schema refuses an unknown
+# `operators.cloudnativePg` before this chart's own refusal can name it. Once
+# the pin carries the operator, the contract change moves the key into
+# `THE_OPERATOR_SUB_KEYS`, names it in `_validate.tpl`'s operator refusals and
+# empties this tuple. `test_a_pending_operator_is_not_yet_a_known_one` keeps
+# the two tuples apart.
+THE_PENDING_OPERATOR_SUB_KEYS = ("cloudnativePg",)
+
 
 def vendored_platform_chart(chart: Path, destination: Path) -> Path:
     """Unpacks the one vendored `platform` tarball under `<chart>/charts/` into
@@ -4334,7 +4352,15 @@ def test_the_operator_sub_keys_are_the_ones_the_pinned_platform_declares(
     """
     platform = vendored_platform_chart(CHART, tmp_path / "platform")
     declared = operator_sub_keys_platform_declares(platform)
-    assert declared == set(THE_OPERATOR_SUB_KEYS), (declared, THE_OPERATOR_SUB_KEYS)
+    known = declared - set(THE_PENDING_OPERATOR_SUB_KEYS)
+    assert known == set(THE_OPERATOR_SUB_KEYS), (declared, THE_OPERATOR_SUB_KEYS)
+
+
+def test_a_pending_operator_is_not_yet_a_known_one() -> None:
+    """A key in both tuples would let the gate above pass with the pinned
+    `platform` declaring it or not, for an operator this chart already claims
+    to name. The two tuples stay disjoint."""
+    assert not set(THE_PENDING_OPERATOR_SUB_KEYS) & set(THE_OPERATOR_SUB_KEYS)
 
 
 def test_a_platform_that_dropped_an_operator_reddens_the_sub_key_gate(
@@ -4363,7 +4389,7 @@ def test_a_platform_that_dropped_an_operator_reddens_the_sub_key_gate(
         "dropping `prometheus` from the vendored platform/Chart.yaml left the "
         f"declared set equal to THE_OPERATOR_SUB_KEYS: {declared}"
     )
-    assert declared == set(THE_OPERATOR_SUB_KEYS) - {"prometheus"}, declared
+    assert declared - set(THE_PENDING_OPERATOR_SUB_KEYS) == set(THE_OPERATOR_SUB_KEYS) - {"prometheus"}, declared
 
 
 # THE OVERLAY SETS `platform.enabled` AND THE ADMIN TOKEN, AND BOTH ARE
