@@ -187,6 +187,29 @@ spec:
             clientAuth: "required"
             clientCaSecret: tag-db-tls
             clientCaSecretKey: ca.crt
+        memory:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            # Its caller presents `gateway-client-tls` (the gateway's `clientCertificate`).
+            clientAuth: "required"
+            clientCaSecret: memory-tls
+            clientCaSecretKey: ca.crt
+          memoryDb:
+            tls:
+              enabled: true
+              clientCertSecret: memory-client-tls
+          tag:
+            tls:
+              enabled: true
+              clientCertSecret: memory-client-tls
+        memory-db:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: memory-db-tls
+            clientCaSecretKey: ca.crt
         # THE SEEDER'S REGISTRY, so a cold install ends with a non-empty one
         # (plans/the-d35-seeder.md stage 8). The same placeholder declaration as
         # `../values.yaml`; see the comment there. Without it the seeder renders

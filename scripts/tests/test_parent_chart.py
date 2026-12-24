@@ -1352,16 +1352,14 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Seventeen `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled`, eleven `autoscaling.enabled`,
-# and the memory pair's four `tls.enabled` (`memory.tls`, `memory.memoryDb.tls`,
-# `memory.tag.tls`, `memory-db.tls`), which `chart/values.yaml` states only for
-# memory P8's K-8 expand step (tag P6's expand step did the same; its contract
-# step moved them to the adopter sources) — and thirteen
+# and a bare cluster declares nothing. Thirteen `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled` and eleven `autoscaling.enabled`
+# (memory P8's expand step stated four `tls.enabled` here too; its contract
+# step moved them to the adopter sources, as tag P6's did) — and thirteen
 # `create`: eight in `platform` and one `database.create` in each of the five
 # `-db` charts. Asserted as equalities rather than floors, because a key that
 # stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 17
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 13
 CREATE_KEYS_IN_THE_PARENTS_VALUES = 13
 
 
@@ -2525,6 +2523,13 @@ GRPC_ENFORCE_WITHOUT_PRESENTER_CASES = [
         ['tag.tls.clientAuth is "required"', "gateway.tag.tls.enabled is false"],
         id="tag-from-gateway",
     ),
+    # MEMORY P8, K-8's CONTRACT STEP: `memory`'s caller is the gateway.
+    pytest.param(
+        "memory:\n  tls:\n    clientAuth: required\n    clientCaSecret: memory-tls\n    clientCaSecretKey: ca.crt\n"
+        "gateway:\n  memory:\n    tls:\n      enabled: false\n",
+        ['memory.tls.clientAuth is "required"', "gateway.memory.tls.enabled is false"],
+        id="memory-from-gateway",
+    ),
     pytest.param(
         "tag-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: tag-db-tls\n    clientCaSecretKey: ca.crt\n"
         "tag:\n  tagDb:\n    tls:\n      enabled: false\n",
@@ -2593,6 +2598,14 @@ EMPTY_CALLER_SECRET_CASES = [
         'tag-db.tls.clientAuth is "required"',
         "tag.tagDb.tls.clientCertSecret is \"\"",
         id="tag-db-from-tag",
+    ),
+    # MEMORY P8, K-8's CONTRACT STEP: the shared `gateway.clientCertificate.secret` on `memory`'s dial.
+    pytest.param(
+        "memory:\n  tls:\n    clientAuth: required\n    clientCaSecret: memory-tls\n    clientCaSecretKey: ca.crt\n"
+        "gateway:\n  memory:\n    tls:\n      enabled: true\n  clientCertificate:\n    secret: \"\"\n",
+        'memory.tls.clientAuth is "required"',
+        "gateway.clientCertificate.secret is \"\"",
+        id="memory-from-gateway",
     ),
     # MEMORY P8: both of memory's dials, each its own key shape.
     pytest.param(
@@ -2872,7 +2885,7 @@ GATEWAY_PRESENTS_NOTHING = (
         # K1 (below): `iam` also goes cleartext, in the SAME mapping (a second
         # `iam:` key would silently replace this one).
         + ("    enabled: false\n" if server == "iam" else "")
-        for server in ("iam", "task", "project", "tag")
+        for server in ("iam", "task", "project", "tag", "memory")
     )
     # K1 (ADR-0972, ADR-0974): the K1 `iam` refuses `"off"` while its own TLS is
     # on, so `iam` goes cleartext here. With its own TLS off the K1 `iam`
@@ -2889,7 +2902,7 @@ def test_an_empty_client_secret_is_not_checked_against_the_leaf_map(tmp_path: Pa
 
     `gateway.clientCertificate.secret` defaults to `""` in the gateway chart.
     The adopter values name it since ledger 1616, so `GATEWAY_PRESENTS_NOTHING`
-    restores the empty name, with the four servers it dials back at `"off"`.
+    restores the empty name, with the five servers it dials back at `"off"`.
     """
     documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(gateway_presents_nothing(tmp_path)))
     assert documents
@@ -5371,6 +5384,21 @@ ADOPTER_ONLY_KEYS = {
     "tag-db.tls.clientCaSecret",
     "tag-db.tls.clientCaSecretKey",
     "tag.tagDb.tls.clientCertSecret",
+    # MEMORY P8, K-8's CONTRACT STEP: the memory pair's switches, modes,
+    # authorities and client leaves move here from `chart/values.yaml` (the expand
+    # step, chart#132), for the reason every key above is the adopter's.
+    "memory.tls.enabled",
+    "memory.memoryDb.tls.enabled",
+    "memory.tag.tls.enabled",
+    "memory-db.tls.enabled",
+    "memory.tls.clientAuth",
+    "memory-db.tls.clientAuth",
+    "memory.tls.clientCaSecret",
+    "memory.tls.clientCaSecretKey",
+    "memory-db.tls.clientCaSecret",
+    "memory-db.tls.clientCaSecretKey",
+    "memory.memoryDb.tls.clientCertSecret",
+    "memory.tag.tls.clientCertSecret",
 }
 
 # THE KEYS `chart/values.yaml` STATES AND THE EXAMPLE DOES NOT. `gateway.gateway.enabled`
@@ -6834,7 +6862,7 @@ assert len(EIGHT_NATS_VALKEY_TLS_KEYS) == 8, sorted(EIGHT_NATS_VALKEY_TLS_KEYS)
 SIX_TLS_CLIENT_AUTH_KEYS = {
     key for key in ADOPTER_ONLY_KEYS if key.endswith(".tls.clientAuth")
 } - EIGHT_NATS_VALKEY_TLS_KEYS
-assert len(SIX_TLS_CLIENT_AUTH_KEYS) == 8, sorted(SIX_TLS_CLIENT_AUTH_KEYS)  # six, and the tag pair's two (tag P6)
+assert len(SIX_TLS_CLIENT_AUTH_KEYS) == 10, sorted(SIX_TLS_CLIENT_AUTH_KEYS)  # six, the tag pair's two (tag P6) and the memory pair's two (memory P8)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (ADR-0857's fixture
 # step for the seeder): the five `seeder.registry` leaves (three until team
@@ -6854,13 +6882,13 @@ MTLS_POSTURE_KEYS = {
     for key in ADOPTER_ONLY_KEYS
     if key.endswith((".tls.clientCaSecret", ".tls.clientCaSecretKey", ".tls.clientCertSecret", ".clientCertificate.secret"))
 }
-assert len(MTLS_POSTURE_KEYS) == 21, sorted(MTLS_POSTURE_KEYS)  # sixteen, and the tag pair's five (tag P6)
+assert len(MTLS_POSTURE_KEYS) == 27, sorted(MTLS_POSTURE_KEYS)  # sixteen, the tag pair's five (tag P6) and the memory pair's six (memory P8)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (tag S8, K-8's
 # "fixture" step): `gateway.tag.tls.enabled`, which `gateway` 0.17.1 declares
 # and the tag S8 contract makes required. A SEPARATE constant for the reason
 # `EIGHT_NATS_VALKEY_TLS_KEYS` is: "twelve" names ruling 11's settled count.
-TAG_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".tag.tls." in key}
+TAG_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("gateway.tag.tls.")}
 assert TAG_TLS_KEYS == {"gateway.tag.tls.enabled"}, sorted(TAG_TLS_KEYS)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (memory M6, K-8's
@@ -6884,7 +6912,7 @@ TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
 } - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS
-assert len(TWELVE_TLS_SWITCHES) == 15, sorted(TWELVE_TLS_SWITCHES)  # twelve, and the tag pair's three (tag P6)
+assert len(TWELVE_TLS_SWITCHES) == 19, sorted(TWELVE_TLS_SWITCHES)  # twelve, the tag pair's three (tag P6) and the memory pair's four (memory P8)
 
 
 def test_the_tag_tls_switch_is_true_in_every_adopter_source() -> None:
@@ -7070,6 +7098,8 @@ CI_EXPECTED_CLIENT_AUTH = {
     "project-db.tls.clientAuth": "off",
     "tag.tls.clientAuth": "off",
     "tag-db.tls.clientAuth": "off",
+    "memory.tls.clientAuth": "off",
+    "memory-db.tls.clientAuth": "off",
 }
 assert CI_EXPECTED_CLIENT_AUTH.keys() == SIX_TLS_CLIENT_AUTH_KEYS, sorted(CI_EXPECTED_CLIENT_AUTH)
 
@@ -7687,21 +7717,8 @@ def test_the_operators_example_installs_prometheus_where_the_modules_query_it(
     assert PROMETHEUS_SERVICE in services, services
     name, namespace = PROMETHEUS_SERVICE
     with tarfile.open(pinned, "r:gz") as archive:
-        bundled = set(archive.getnames())
-        # THE PIN MAY PREDATE A MODULE THIS HEAD ADDS (memory P8: `memory` and
-        # `memory-db` join `AUTOSCALING_MODULES` before the examples pin a parent
-        # that bundles them; tag P6 did the same). Such a module is read from
-        # HEAD's own vendored chart instead, so every module is still checked;
-        # only the source of its default moves.
         for module in AUTOSCALING_MODULES:
-            member = f"yadgar/charts/{module}/values.yaml"
-            if member in bundled:
-                values = yaml.safe_load(archive.extractfile(member).read())
-            else:
-                tarballs = sorted((CHART / "charts").glob(f"{module}-[0-9]*.tgz"))
-                assert len(tarballs) == 1, (module, tarballs)
-                with tarfile.open(tarballs[0], "r:gz") as vendored:
-                    values = yaml.safe_load(vendored.extractfile(f"{module}/values.yaml").read())
+            values = yaml.safe_load(archive.extractfile(f"yadgar/charts/{module}/values.yaml").read())
             assert values["autoscaling"]["prometheusAddress"] == f"http://{name}.{namespace}.svc.cluster.local", module
 
 

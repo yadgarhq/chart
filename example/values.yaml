@@ -448,21 +448,26 @@ tag-db:
     clientCaSecret: tag-db-tls
     clientCaSecretKey: ca.crt
 
-# THE MEMORY PAIR (memory P8, K-8 EXPAND). The same keys and values
-# `chart/values.yaml` states for this step, and the same reason: the two example
-# Applications pin a published parent with no `memory`. Each pair moves together:
+# THE MEMORY PAIR (memory P8). Each pair moves together, as above:
 #
-#   memory.memoryDb.tls.enabled + memory-db.tls.enabled   (memory → memory-db)
-#   memory.tag.tls.enabled      + tag.tls.enabled         (memory → tag)
+#   gateway.memory.tls.enabled  + memory.tls.enabled        (gateway → memory)
+#   memory.memoryDb.tls.enabled + memory-db.tls.enabled     (memory → memory-db)
+#   memory.tag.tls.enabled      + tag.tls.enabled           (memory → tag)
 #
-# `memory-client-tls` is presented on both dials; `tag` above requires it.
-# `memory-db.projectValidation.orgGrants` follows `gateway.projectValidation.orgGrants`.
+# `memory-client-tls` is presented on both of memory's dials; `tag` above
+# requires it. `memory` requires `gateway-client-tls`, the leaf the gateway's
+# `clientCertificate` presents. `memory-db.projectValidation.orgGrants` follows
+# `gateway.projectValidation.orgGrants`.
 memory:
   autoscaling:
     enabled: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    # Its caller presents `gateway-client-tls` (the gateway's `clientCertificate`).
+    clientAuth: "required"
+    clientCaSecret: memory-tls
+    clientCaSecretKey: ca.crt
   memoryDb:
     tls:
       enabled: true
@@ -478,7 +483,10 @@ memory-db:
     create: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    clientAuth: "required"
+    clientCaSecret: memory-db-tls
+    clientCaSecretKey: ca.crt
   projectValidation:
     mode: "enforcing"
     orgGrants: "counting"

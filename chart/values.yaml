@@ -204,51 +204,26 @@ tag-db:
     enabled: true
   database:
     create: true
-# ─── the memory pair (memory P8, K-8 EXPAND; ADR-0857) ───────────────────────
+# ─── the memory pair (memory P8; K-8 contract, ADR-0857) ─────────────────────
 #
-# THE ONE PLACE THIS FILE STATES A MODULE'S `tls.*`, AND IT IS TEMPORARY, as the
-# tag pair's was in tag P6 (chart#126). `memory` and `memory-db` arrive with
-# `tls.enabled` and `tls.clientAuth` required and undefaulted, and the two
-# example Applications and `chart/ci/values.yaml` are rendered against a
-# PUBLISHED parent that declares no `memory` key, so none of them can state the
-# switches in the change that adds the dependency. This block is the expand
-# step: TLS on, `clientAuth: "off"` (the one mode the D80 pass survives when it
-# flips every `enabled` key false), and `memory-client-tls` (CN `memory-caller`,
-# platform 0.2.35) presented on both of memory's dials, because `tag` already
-# verifies a caller's certificate wherever an adopter states `required`.
-# `memory`'s own `"required"` waits for the gateway's dial to `memory` (M6): until
-# then nothing in this chart can present to it. The contract step moves these
-# keys into the adopter sources and deletes them here. `yadgarhq/argocd` states
-# the live posture itself.
-#
-# `memory-db.projectValidation` (ADR-1672, MO17 (a)): `mode` is `enforcing`,
-# because the gateway resolves every name against the registry since 0.17.0 and
-# keeps no `mode` of its own; `orgGrants` is the gateway's own value, its chart
-# default `counting`. With either one `counting`, memory-db serves a PROJECT
-# memory to its owner only. Move `orgGrants` with `gateway.projectValidation.orgGrants`
-# (yaadgaar #1145).
+# `memory`'s and `memory-db`'s `tls.*` are the adopter's keys, as every other
+# module's are (`example/values.yaml`, the two example Applications,
+# `chart/ci/values.yaml`), so the parent is never their tenth writer. This
+# file keeps what is not a TLS switch: `autoscaling.enabled`,
+# `memory-db.database.create`, and `memory-db.projectValidation` (ADR-1672,
+# MO17 (a)): `mode` is `enforcing`, because the gateway resolves every name
+# against the registry since 0.17.0 and keeps no `mode` of its own; `orgGrants`
+# is the gateway's own value, its chart default `counting`. With either one
+# `counting`, memory-db serves a PROJECT memory to its owner only. Move
+# `orgGrants` with `gateway.projectValidation.orgGrants` (yaadgaar #1145).
 memory:
   autoscaling:
     enabled: true
-  tls:
-    enabled: true
-    clientAuth: "off"
-  memoryDb:
-    tls:
-      enabled: true
-      clientCertSecret: memory-client-tls
-  tag:
-    tls:
-      enabled: true
-      clientCertSecret: memory-client-tls
 memory-db:
   autoscaling:
     enabled: true
   database:
     create: true
-  tls:
-    enabled: true
-    clientAuth: "off"
   projectValidation:
     mode: "enforcing"
     orgGrants: "counting"
