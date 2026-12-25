@@ -7463,6 +7463,35 @@ def test_a_registry_default_reddens_the_no_default_gate() -> None:
     assert any("`seeder.registry.roots`" in failure for failure in failures), failures
 
 
+def defaulted_adopter_only_keys(defaults: dict) -> list[str]:
+    """Every `ADOPTER_ONLY_KEYS` leaf `chart/values.yaml` states. PURE.
+
+    `default_disagreements` skips `ADOPTER_ONLY_KEYS`, so neither K1 walk sees a
+    parent DEFAULT for one of them. These keys are the adopter's to state (ADR-0705,
+    ADR-0845): a parent default would be a tenth writer of the value and would let
+    an adopter who omits it hold a posture they never chose. The edge issuer is in
+    the set and needs no exception: the defaults leave `platform.edgeTLS.issuerRef`
+    unstated, so it passes this gate as the rest do.
+    """
+    return [
+        f"`{path}` is stated in `chart/values.yaml`; it is adopter-only and has no parent default"
+        for path in sorted(ADOPTER_ONLY_KEYS)
+        if value_at(defaults, path) is not _ABSENT
+    ]
+
+
+def test_the_parent_defaults_state_no_adopter_only_key() -> None:
+    assert defaulted_adopter_only_keys(yaml.safe_load((CHART / "values.yaml").read_text()) or {}) == []
+
+
+def test_an_adopter_only_default_reddens_the_no_default_gate() -> None:
+    """THE RED CASE: the parent's defaults re-adding `memory.tls.clientAuth: "off"`."""
+    defaults = yaml.safe_load((CHART / "values.yaml").read_text())
+    defaults.setdefault("memory", {}).setdefault("tls", {})["clientAuth"] = "off"
+    failures = defaulted_adopter_only_keys(defaults)
+    assert len(failures) == 1 and "`memory.tls.clientAuth`" in failures[0], failures
+
+
 A_NEW_PARENT_EXAMPLE = "example/new/application.yaml"
 
 
