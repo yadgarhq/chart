@@ -5434,6 +5434,22 @@ DEFAULT_CRD_BEARING = {
     ("postgresql.cnpg.io", "Cluster"),
 }
 
+# K-8 STEP 2 FOR A KIND A MODULE IS ABOUT TO RENDER (memory M24, ADR-1821).
+# `memory-db`'s next release renders a CloudNativePG `Database` beside its
+# `Cluster`, to create the pgvector and pg_textsearch extensions.
+# `parent_bump.py` pins that release here with no PR CI, and `memory-db`'s own
+# `pre_pin_parent` job runs this file against the candidate, so the equality
+# below would refuse the `memory-db` pull request until this lands first.
+#
+# A PENDING KIND MAY OR MAY NOT BE IN THE RENDER YET. It is NOT in
+# `DEFAULT_CRD_BEARING`. Once the pin carries it, the follow-up moves the kind
+# into `DEFAULT_CRD_BEARING`, with the object counts that move after a pin, and
+# empties this set. `test_a_pending_crd_kind_is_not_yet_a_known_one` keeps the
+# two sets apart. Its group must still be a declared operator's.
+PENDING_CRD_BEARING: set[tuple[str, str]] = {
+    ("postgresql.cnpg.io", "Database"),
+}
+
 
 def declared_in(text: str) -> list[str]:
     """The entries of an `api-versions.txt` body, by `scripts/api_versions.py`'s rules. PURE.
@@ -5739,11 +5755,29 @@ def test_the_defaults_render_only_the_declared_operators_crds() -> None:
         (api_version.split("/")[0], kind)
         for api_version, kind, _ in crd_bearing(render(str(CHART), *API_VERSIONS, "-f", str(EXPLICIT_TLS)))
     }
-    assert found == DEFAULT_CRD_BEARING, (
-        f"new: {sorted(found - DEFAULT_CRD_BEARING)}; gone: {sorted(DEFAULT_CRD_BEARING - found)}"
+    known = found - PENDING_CRD_BEARING
+    assert known == DEFAULT_CRD_BEARING, (
+        f"new: {sorted(known - DEFAULT_CRD_BEARING)}; gone: {sorted(DEFAULT_CRD_BEARING - known)}"
     )
     declared_groups = {group.split("/")[0] for group in DECLARED_API_VERSIONS}
     assert {group for group, _ in found} - declared_groups == {"gateway.networking.k8s.io"}
+
+
+
+def test_a_pending_crd_kind_is_not_yet_a_known_one() -> None:
+    """A kind in both sets would let the gate above pass with the kind rendered or
+    not, for a kind this file already claims the render carries. The two sets
+    stay disjoint, and a pending kind's group is a declared operator's."""
+    assert not PENDING_CRD_BEARING & DEFAULT_CRD_BEARING
+    declared_groups = {group.split("/")[0] for group in DECLARED_API_VERSIONS}
+    assert {group for group, _ in PENDING_CRD_BEARING} <= declared_groups
+
+
+def test_a_render_that_drops_a_known_kind_still_reddens_with_a_pending_one() -> None:
+    """The subtraction above removes only the pending kinds: a known kind that
+    disappears is still `gone`."""
+    found = (DEFAULT_CRD_BEARING - {("postgresql.cnpg.io", "Cluster")}) | PENDING_CRD_BEARING
+    assert found - PENDING_CRD_BEARING != DEFAULT_CRD_BEARING
 
 
 # ------------- 9. the example Application installs the whole estate (ADR-0803 step B7)
