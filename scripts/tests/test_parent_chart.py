@@ -345,12 +345,17 @@ API_VERSIONS = tuple(
 # its CloudNativePG `Cluster`: Deployment 10 -> 12, Service 12 -> 14,
 # ServiceAccount 13 -> 15, PodDisruptionBudget 10 -> 12, ScaledObject 9 -> 11,
 # Cluster 0 -> 1, 103 -> 117 objects. Measured 2026-12-24 on helm 4.3.3.
+#
+# MEMORY M24 MOVED IT (ADR-1821). `memory-db` 0.3.0 renders a CloudNativePG
+# `Database` beside its `Cluster`, to create the pg_textsearch extension:
+# Database 0 -> 1, 117 -> 118 objects. Measured 2026-12-25 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
     "Certificate": 21,
     "Cluster": 1,
     "ConfigMap": 5,
+    "Database": 1,
     "Deployment": 12,
     "EnvoyProxy": 1,
     "Gateway": 1,
@@ -368,7 +373,7 @@ ADOPTER_EXPECTED = {
     "ServiceAccount": 15,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 117
+ADOPTER_OBJECTS = 118
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -5432,23 +5437,23 @@ DEFAULT_CRD_BEARING = {
     ("keda.sh", "ScaledObject"),
     # memory P8: `memory-db`'s CloudNativePG `Cluster` (`database.create`).
     ("postgresql.cnpg.io", "Cluster"),
+    # memory M24: `memory-db` 0.3.0's CloudNativePG `Database`, which creates the
+    # pg_textsearch extension (ADR-1821).
+    ("postgresql.cnpg.io", "Database"),
 }
 
 # K-8 STEP 2 FOR A KIND A MODULE IS ABOUT TO RENDER (memory M24, ADR-1821).
-# `memory-db`'s next release renders a CloudNativePG `Database` beside its
-# `Cluster`, to create the pgvector and pg_textsearch extensions.
-# `parent_bump.py` pins that release here with no PR CI, and `memory-db`'s own
-# `pre_pin_parent` job runs this file against the candidate, so the equality
-# below would refuse the `memory-db` pull request until this lands first.
+# A module release that adds a CRD-bearing kind is refused by the equality
+# below in that module's own `pre_pin_parent` job, because `parent_bump.py` pins
+# the release here with no PR CI. So the kind is listed here first. Once the pin
+# carries it, a follow-up moves the kind into `DEFAULT_CRD_BEARING`, with the
+# object counts that move after a pin, and empties this set. The CloudNativePG
+# `Database` of `memory-db` 0.3.0 took that path and is now a known kind.
 #
 # A PENDING KIND MAY OR MAY NOT BE IN THE RENDER YET. It is NOT in
-# `DEFAULT_CRD_BEARING`. Once the pin carries it, the follow-up moves the kind
-# into `DEFAULT_CRD_BEARING`, with the object counts that move after a pin, and
-# empties this set. `test_a_pending_crd_kind_is_not_yet_a_known_one` keeps the
-# two sets apart. Its group must still be a declared operator's.
-PENDING_CRD_BEARING: set[tuple[str, str]] = {
-    ("postgresql.cnpg.io", "Database"),
-}
+# `DEFAULT_CRD_BEARING`. `test_a_pending_crd_kind_is_not_yet_a_known_one` keeps
+# the two sets apart. Its group must still be a declared operator's.
+PENDING_CRD_BEARING: set[tuple[str, str]] = set()
 
 
 def declared_in(text: str) -> list[str]:
