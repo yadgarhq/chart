@@ -1109,10 +1109,24 @@ presenter clauses, the shapes of the tag pair's. `memory-db`'s only caller is
 `memory`, which presents `memory.memoryDb.tls.clientCertSecret`
 (`memory-client-tls`, CN `memory-caller`). `memory` is also a caller of `tag`,
 so a verifying `tag.tls.clientAuth` needs `memory.tag.tls.clientCertSecret`
-too. No clause covers `memory`'s own `tls.clientAuth` yet: its caller is the
-gateway, and the pinned gateway has no `memory` dial until M6, which adds the
-clause with it.
+too. A third clause covers `memory`'s own `tls.clientAuth` (K-8's contract
+step): its caller is the gateway, which presents `gateway.clientCertificate.secret`
+on its `memory` dial (gateway 0.19.0, memory M6).
 */}}
+{{- $memoryTls := default dict (default dict (default dict .Subcharts.memory).Values).tls -}}
+{{- if and (kindIs "string" $memoryTls.clientAuth) (has $memoryTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.gateway).Values).memory).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict .Subcharts.gateway).Values).clientCertificate).secret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "memory.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "gateway — memory's caller in this estate — presents none: gateway.memory.tls.enabled "
+      "is %t and gateway.clientCertificate.secret is %q. Set gateway.memory.tls.enabled true and "
+      "name gateway.clientCertificate.secret, or set memory.tls.clientAuth back to \"off\"."))
+      $memoryTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
 {{- $memoryDbTls := default dict (default dict (default dict (index .Subcharts "memory-db")).Values).tls -}}
 {{- if and (kindIs "string" $memoryDbTls.clientAuth) (has $memoryDbTls.clientAuth (list "optional" "required")) -}}
 {{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.memory).Values).memoryDb).tls).enabled -}}

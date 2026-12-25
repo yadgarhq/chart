@@ -140,6 +140,20 @@ tag-db:
   tls:
     enabled: true
     clientAuth: "off"
+memory:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  memoryDb:
+    tls:
+      enabled: true
+  tag:
+    tls:
+      enabled: true
+memory-db:
+  tls:
+    enabled: true
+    clientAuth: "off"
 platform:
   nats:
     tls:
