@@ -878,3 +878,64 @@ def test_every_parent_example_renders_from_the_packaged_chart(packaged: Path, tm
     from HEAD's own defaults, before `vN` ever publishes.
     """
     assert parent_example_failures(parent_examples(), packaged, tmp_path) == []
+
+
+# yaadgaar #1145: `memory-db.projectValidation.orgGrants` must agree with
+# `gateway.projectValidation.orgGrants`. memory-db serves a PROJECT memory beyond
+# its owner only when it states `enforcing`, and that is only safe when the
+# gateway enforces project membership too. The gateway has had no `mode` key since
+# 0.17.0 (name resolution always enforces), so `orgGrants` is the one knob left.
+# Only the parent sees both charts' values, so only the parent can hold the relation.
+def project_validation_values(memory_db: str | None, gateway: str | None) -> str:
+    body = ""
+    if gateway is not None:
+        body += f"gateway:\n  projectValidation:\n    orgGrants: {gateway}\n"
+    if memory_db is not None:
+        body += f"memory-db:\n  projectValidation:\n    orgGrants: {memory_db}\n"
+    return body
+
+
+def project_validation_render(tmp_path: Path, name: str, body: str) -> subprocess.CompletedProcess[str]:
+    values = overlay(tmp_path / f"{name}.yaml", body)
+    return helm(
+        "template",
+        "yadgar",
+        str(CHART),
+        *API_VERSIONS,
+        "-f",
+        str(modules_only_file(tmp_path)),
+        "-f",
+        str(EXPLICIT_TLS),
+        "-f",
+        str(values),
+    )
+
+
+@pytest.mark.parametrize("gateway", [None, "counting"])
+def test_the_parent_refuses_memory_db_enforcing_org_grants_over_a_gateway_that_does_not(
+    tmp_path: Path, gateway: str | None
+) -> None:
+    result = project_validation_render(tmp_path, "mismatch", project_validation_values("enforcing", gateway))
+    assert result.returncode != 0, result.stdout[:500]
+    assert the_chart_that_refused("mismatch", result.stderr) == THE_PARENT, result.stderr
+    assert "memory-db.projectValidation.orgGrants" in result.stderr, result.stderr
+    assert "gateway.projectValidation.orgGrants" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("value", ["counting", "enforcing"])
+def test_the_parent_renders_when_memory_db_and_the_gateway_agree_on_org_grants(
+    tmp_path: Path, value: str
+) -> None:
+    result = project_validation_render(tmp_path, "agree", project_validation_values(value, value))
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_parent_renders_the_default_project_validation_values(tmp_path: Path) -> None:
+    result = project_validation_render(tmp_path, "defaults", "{}\n")
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_gateway_that_enforces_more_than_memory_db_is_not_refused(tmp_path: Path) -> None:
+    """Only the exposing direction is refused: memory-db `counting` serves owner-only."""
+    result = project_validation_render(tmp_path, "gateway-stricter", project_validation_values("counting", "enforcing"))
+    assert result.returncode == 0, result.stderr
