@@ -1498,6 +1498,39 @@ never as strings.
 {{- end -}}
 
 {{/*
+MEMORY-DB MAY NOT ENFORCE ORG GRANTS OVER A GATEWAY THAT DOES NOT (yaadgaar #1145).
+`memory-db.projectValidation.orgGrants` set to `enforcing` makes `memory-db` serve a
+PROJECT memory beyond its owner, on the stated ground that the gateway has already
+checked the caller's membership. The gateway checks it only when its own
+`projectValidation.orgGrants` is `enforcing` too; under `counting` it lets a
+non-member through and only counts it. The two disagreeing therefore exposes the
+PROJECT memories of a project to a caller who names it without belonging to it.
+The gateway keeps no `mode` key since 0.17.0 (name resolution always enforces), so
+`orgGrants` is the one knob the two charts share. Only the parent sees both charts'
+values, so only the parent can hold the relation.
+
+READ OFF `.Subcharts`, so the gateway's own default (`counting`) counts, and SKIPPED
+when either chart is not a key of `.Subcharts`: a render without one of them has
+nothing to compare. ONE DIRECTION ONLY. `memory-db` `counting` under a gateway that
+enforces serves a PROJECT memory to its owner alone, which is safe, so it is not
+refused here.
+*/}}
+{{- if and (hasKey $.Subcharts "gateway") (hasKey $.Subcharts "memory-db") -}}
+{{- $memoryOrgGrants := (default dict (default dict (default dict (index $.Subcharts "memory-db")).Values).projectValidation).orgGrants -}}
+{{- $gatewayOrgGrants := (default dict (default dict (default dict (index $.Subcharts "gateway")).Values).projectValidation).orgGrants -}}
+{{- if and (eq (toString $memoryOrgGrants) "enforcing") (ne (toString $gatewayOrgGrants) "enforcing") -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "memory-db.projectValidation.orgGrants is enforcing and gateway.projectValidation.orgGrants is %q. "
+      "memory-db serves a PROJECT memory beyond its owner only on the ground that the gateway has "
+      "checked the caller's membership, and the gateway checks it only when its own orgGrants is "
+      "enforcing. With the two apart, a caller who names a project without belonging to it can read "
+      "that project's memories (yaadgaar #1145). Set gateway.projectValidation.orgGrants to "
+      "enforcing, or set memory-db.projectValidation.orgGrants to counting."))
+      (toString $gatewayOrgGrants)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 THE ONE `fail`, AND IT SITS OUTSIDE THE `$creating` GUARD SO THE ADR-0787 CLAUSE
 AND THE `platform.enabled` SHAPE CLAUSE CAN REACH IT. Of the refusals ABOVE
 `{{- if $creating -}}` (the admin-token and `iam-keys` pair), both are guarded
