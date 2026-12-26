@@ -107,7 +107,7 @@ dependencies:
   # `yadgarhq/argocd`, stage 7); the parent's own fixtures declare a
   # placeholder (`chart/ci/values.yaml`, `example/`).
   - name: seeder
-    version: 0.3.30
+    version: 0.3.31
     repository: oci://ghcr.io/yadgarhq/charts
   # THE PLATFORM LAYER, AND IT IS THE ONE DEPENDENCY WITH A `condition`. Every
   # module above is part of what an adopter installs when they install yadgar.
@@ -124,6 +124,6 @@ dependencies:
   # no path its `condition` names resolves. The key in `chart/values.yaml` is what
   # makes this line mean `false`, and it is not a restatement of a child default.
   - name: platform
-    version: 0.2.37
+    version: 0.2.38
     repository: oci://ghcr.io/yadgarhq/charts
     condition: platform.enabled
