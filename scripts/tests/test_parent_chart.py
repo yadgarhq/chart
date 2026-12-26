@@ -152,6 +152,11 @@ CHART = REPO / "chart"
 # MEMORY P8 MOVED IT: `memory` and `memory-db` are modules with no `condition`,
 # the same four objects each: Deployment, Service and PodDisruptionBudget
 # 9 -> 11, ServiceAccount 10 -> 12, 43 -> 51 objects.
+#
+# memory 0.1.6 (memory#10) ADDED `NetworkPolicy/memory-ingress`, on by default:
+# NetworkPolicy 0 -> 1. `memory-db` adds none here: it renders a CNPG `Cluster`,
+# a CRD kind, so its policy is absent from this render. Fixed 2026-12-26
+# (yaadgaar 1194).
 EXPECTED = {
     "ConfigMap": 4,
     "Deployment": 11,
@@ -160,6 +165,7 @@ EXPECTED = {
     "ServiceAccount": 12,
     "PodDisruptionBudget": 11,
     "HTTPRoute": 1,
+    "NetworkPolicy": 1,
 }
 
 # The built-in Kubernetes API groups, copied from `scripts/d80_portability.py` in
@@ -349,6 +355,12 @@ API_VERSIONS = tuple(
 # MEMORY M24 MOVED IT (ADR-1821). `memory-db` 0.3.0 renders a CloudNativePG
 # `Database` beside its `Cluster`, to create the pg_textsearch extension:
 # Database 0 -> 1, 117 -> 118 objects. Measured 2026-12-25 on helm 4.3.3.
+#
+# TWO NETWORK POLICIES CAME WITH MODULE PINS, NetworkPolicy 2 -> 4, 118 -> 120
+# objects. memory 0.1.6 (memory#10) added `memory-ingress`; memory-db 0.4.5
+# (memory-db#14) added `memory-db-pg-ingress`. The four are `nats-ingress`,
+# `valkey-ingress`, `memory-ingress` and `memory-db-pg-ingress`. Measured
+# 2026-12-26 on helm 4.3.3 (yaadgaar 1194).
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
@@ -364,7 +376,7 @@ ADOPTER_EXPECTED = {
     "Issuer": 2,
     "Job": 5,
     "MariaDB": 4,
-    "NetworkPolicy": 2,
+    "NetworkPolicy": 4,
     "PodDisruptionBudget": 12,
     "Role": 3,
     "RoleBinding": 3,
@@ -373,7 +385,7 @@ ADOPTER_EXPECTED = {
     "ServiceAccount": 15,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 118
+ADOPTER_OBJECTS = 120
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
