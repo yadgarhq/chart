@@ -5332,6 +5332,11 @@ ADOPTER_ONLY_KEYS = {
     # (ADR-1841); task-db#217 makes it required. The parent's `values.yaml`
     # must not write it.
     "task-db.retention.claimDays",
+    # Background B2, the same K-8 "fixture" step (ADR-1851 step 2):
+    # `project-db` 0.11.6 (project-db#200) declares `retention.claimDays`, R-b
+    # with no default (ADR-1841); the B2 release makes it required. The
+    # parent's `values.yaml` must not write it.
+    "project-db.retention.claimDays",
     "iam.nats.tls.enabled",
     "platform.nats.tls.enabled",
     "platform.nats.tls.clientAuth",
@@ -6958,11 +6963,15 @@ assert MEMORY_DIAL_KEYS == {
     "gateway.memory.tls.caSecret",
 }, sorted(MEMORY_DIAL_KEYS)
 
-# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background B1, K-8's
-# "fixture" step, ADR-1851): the D9 claim replay window `task-db` 0.12.5
-# declares and task-db#217 requires with no chart default.
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background B1 and B2,
+# K-8's "fixture" step, ADR-1851): the D9 claim replay window that `task-db`
+# 0.12.5 and `project-db` 0.11.6 declare, and that B1 and B2 require with no
+# chart default.
 RETENTION_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".retention." in key}
-assert RETENTION_KEYS == {"task-db.retention.claimDays"}, sorted(RETENTION_KEYS)
+assert RETENTION_KEYS == {
+    "task-db.retention.claimDays",
+    "project-db.retention.claimDays",
+}, sorted(RETENTION_KEYS)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
 # exception list `default_disagreements` walks past (the two edge-issuer keys,
