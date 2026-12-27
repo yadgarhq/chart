@@ -246,7 +246,7 @@ def test_only_the_own_grant_not_found_message_reads_as_progressing() -> None:
 # or it cuts off a chain the retry gate allows. The gate allows up to
 # RETRY_WINDOW_SECONDS[1] of backoff, and every attempt may run the estate's
 # hook Jobs to the bounds `platform#24` sets and wait for Sync-phase health
-# (ATTEMPT_ALLOWANCE_SECONDS below). With `limit: 6`: 1200 + 7 x 3365 = 24755 s.
+# (ATTEMPT_ALLOWANCE_SECONDS below). With `limit: 6`: 1200 + 7 x 3415 = 25105 s.
 # 25200 s (7 h) clears that. Max ruled 2026-10-01: honest numbers now, tightened
 # through per-hook deadlines later (ledger 1224). This value is sized ahead of
 # that ledger's `platform#24` landing, so bounding every hook Job raised the
@@ -289,14 +289,16 @@ PREFLIGHT_SECONDS = 1260 + 60
 PROBE_SECONDS = 1200 + 45
 #   `bootstrap-secrets` and `admin-bootstrap-token` (PreSync, both hook-weight
 #     -5) run IN PARALLEL. `platform#24` bounds `bootstrap-secrets` at
-#     `activeDeadlineSeconds: 500` with this chart's default `iamKeys.create:
-#     true` (150 s pod backoff plus 5 attempts x (30 s start + 4 requests x 10 s),
-#     the fourth request being the `iam-keys` Secret `iamKeys.create` adds);
+#     `activeDeadlineSeconds: 550` with this chart's default `iamKeys.create:
+#     true` (150 s pod backoff plus 5 attempts x (30 s start + 5 requests x 10 s):
+#     valkey-password, nats-auth, nats-auth-gateway, nats-auth-audit, iam-keys;
+#     platform 0.3.0, audit AU3, added `nats-auth-audit`, 500 s before it, and
+#     `iam-keys` is the request `iamKeys.create` adds);
 #     `admin-bootstrap-token` is bounded lower, at 350 s (one request), so the
 #     pair's shared allowance is the larger. Plus the pod's default 30 s
 #     termination grace (these two Jobs set no `terminationGracePeriodSeconds`
 #     of their own, unlike the probe-style Jobs above).
-BOOTSTRAP_JOB_SECONDS = 500 + 30
+BOOTSTRAP_JOB_SECONDS = 550 + 30
 #   SYNC-PHASE HEALTH. The sync is multi-step (it has Pre- and PostSync hooks;
 #     gitops-engine `pkg/sync/sync_tasks.go:274` at e48120133eec), so each
 #     attempt also waits for its Sync-phase resources to be Healthy before
@@ -367,13 +369,13 @@ def test_the_sync_timeout_outlasts_every_retry_chain_the_gate_allows() -> None:
 
 
 def test_the_per_attempt_allowance_is_the_documented_bounds() -> None:
-    assert (PREFLIGHT_SECONDS, PROBE_SECONDS, BOOTSTRAP_JOB_SECONDS, SYNC_HEALTH_SECONDS) == (1320, 1245, 530, 270)
-    assert ATTEMPT_ALLOWANCE_SECONDS == 3365
+    assert (PREFLIGHT_SECONDS, PROBE_SECONDS, BOOTSTRAP_JOB_SECONDS, SYNC_HEALTH_SECONDS) == (1320, 1245, 580, 270)
+    assert ATTEMPT_ALLOWANCE_SECONDS == 3415
 
 
 def test_the_floor_is_the_gate_ceiling_plus_the_allowance_per_attempt() -> None:
-    # Hand-computed: a 1200 s window ceiling, limit 6, so 7 attempts of 3365 s.
-    assert sync_timeout_floor() == 1200 + 7 * 3365 == 24755
+    # Hand-computed: a 1200 s window ceiling, limit 6, so 7 attempts of 3415 s.
+    assert sync_timeout_floor() == 1200 + 7 * 3415 == 25105
 
 
 def test_a_higher_example_limit_raises_the_floor() -> None:
@@ -382,7 +384,7 @@ def test_a_higher_example_limit_raises_the_floor() -> None:
 
     documents = [parent.application(path) for path in parent.EXAMPLE_APPLICATIONS]
     documents[0]["spec"]["syncPolicy"]["retry"]["limit"] = 7
-    assert sync_timeout_floor(documents) == 1200 + 8 * 3365
+    assert sync_timeout_floor(documents) == 1200 + 8 * 3415
 
 
 def test_the_retry_waits_are_the_measured_sequence() -> None:
