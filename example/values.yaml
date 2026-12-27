@@ -406,6 +406,10 @@ project-db:
     clientAuth: "required"
     clientCaSecret: project-db-tls
     clientCaSecretKey: ca.crt
+  # project-db retention.claimDays: the D9 claim replay window (ADR-1841, R-b, no
+  # default). Set here first, as ADR-1851 step 2, before project-db requires it.
+  retention:
+    claimDays: 30
 task-db:
   autoscaling:
     enabled: true
