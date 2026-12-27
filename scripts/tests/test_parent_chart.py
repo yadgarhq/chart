@@ -157,13 +157,18 @@ CHART = REPO / "chart"
 # NetworkPolicy 0 -> 1. `memory-db` adds none here: it renders a CNPG `Cluster`,
 # a CRD kind, so its policy is absent from this render. Fixed 2026-12-26
 # (yaadgaar 1194).
+#
+# P7 MOVED IT (K-8 expand): `agent-prompt`, `agent-prompt-db`, `block` and
+# `block-db` are modules with no `condition`, the same four objects each:
+# Deployment, Service and PodDisruptionBudget 11 -> 15, ServiceAccount
+# 12 -> 16, 52 -> 68 objects. Their NetworkPolicies are off by default.
 EXPECTED = {
     "ConfigMap": 4,
-    "Deployment": 11,
+    "Deployment": 15,
     "Job": 1,
-    "Service": 11,
-    "ServiceAccount": 12,
-    "PodDisruptionBudget": 11,
+    "Service": 15,
+    "ServiceAccount": 16,
+    "PodDisruptionBudget": 15,
     "HTTPRoute": 1,
     "NetworkPolicy": 1,
 }
@@ -361,31 +366,41 @@ API_VERSIONS = tuple(
 # (memory-db#14) added `memory-db-pg-ingress`. The four are `nats-ingress`,
 # `valkey-ingress`, `memory-ingress` and `memory-db-pg-ingress`. Measured
 # 2026-12-26 on helm 4.3.3 (yaadgaar 1194).
+#
+# P7 MOVED IT (K-8 expand; yadgarhq/docs plans/the-agent-prompt-module.md and
+# plans/the-block-module.md). `platform` 0.3.1 adds six leaves
+# (`agent-prompt-db-tls`, `agent-prompt-tls`, `agent-prompt-client-tls`,
+# `block-db-tls`, `block-tls`, `block-client-tls`): Certificate 21 -> 27. The
+# four modules add a Deployment, a Service, a ServiceAccount, a
+# PodDisruptionBudget and a ScaledObject each, and each `-db` its MariaDB CR:
+# Deployment 12 -> 16, Service 14 -> 18, ServiceAccount 15 -> 19,
+# PodDisruptionBudget 12 -> 16, ScaledObject 11 -> 15, MariaDB 4 -> 6,
+# 120 -> 148 objects. Measured 2026-12-27 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
-    "Certificate": 21,
+    "Certificate": 27,
     "Cluster": 1,
     "ConfigMap": 5,
     "Database": 1,
-    "Deployment": 12,
+    "Deployment": 16,
     "EnvoyProxy": 1,
     "Gateway": 1,
     "GatewayClass": 1,
     "HTTPRoute": 1,
     "Issuer": 2,
     "Job": 5,
-    "MariaDB": 4,
+    "MariaDB": 6,
     "NetworkPolicy": 4,
-    "PodDisruptionBudget": 12,
+    "PodDisruptionBudget": 16,
     "Role": 3,
     "RoleBinding": 3,
-    "ScaledObject": 11,
-    "Service": 14,
-    "ServiceAccount": 15,
+    "ScaledObject": 15,
+    "Service": 18,
+    "ServiceAccount": 19,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 120
+ADOPTER_OBJECTS = 148
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -457,15 +472,16 @@ OBJECTS_PER_PROBE_JOB = 4
 # DISTINCT and six hours from its neighbour, so at most one service restarts per
 # renewal instant.
 #
-# TWENTY-ONE OBJECTS AND TWENTY VALUES since memory P8's `platform` 0.2.35 added
-# the three memory leaves on `822h`, `828h` and `834h` (eighteen and seventeen
-# before it, from tag P6's three tag leaves on `804h`, `810h` and `816h`), and the
+# TWENTY-SEVEN OBJECTS AND TWENTY-SIX VALUES since P7's `platform` 0.3.1 added
+# the six agent-prompt and block leaves on `840h` to `870h` (twenty-one and
+# twenty before it, from memory P8's three memory leaves on `822h`, `828h` and
+# `834h`), and the
 # difference is exactly one object
 # contributing no rung: the CA root. It carries a `renewBefore` of its own — one
 # year against a ten-year duration — and nothing mounts it as a serving or client
 # credential, so its renewal re-signs with the same key rather than restarting a
 # service. The set is scoped to the Certificates that are not `isCA`.
-CERTIFICATES_AT_R5 = 21
+CERTIFICATES_AT_R5 = 27
 LADDER = {
     "720h",
     "726h",
@@ -489,6 +505,14 @@ LADDER = {
     "822h",
     "828h",
     "834h",
+    # P7: `agent-prompt-db-tls`, `agent-prompt-tls`, `agent-prompt-client-tls`,
+    # `block-db-tls`, `block-tls` and `block-client-tls`.
+    "840h",
+    "846h",
+    "852h",
+    "858h",
+    "864h",
+    "870h",
 }
 
 # THE PROBE/TOGGLE PAIRS, AND WHY THIS RENDER IS WHERE THEY BECOME ASSERTABLE.
@@ -837,6 +861,22 @@ memory:
   autoscaling:
     enabled: false
 memory-db:
+  autoscaling:
+    enabled: false
+  database:
+    create: false
+agent-prompt:
+  autoscaling:
+    enabled: false
+agent-prompt-db:
+  autoscaling:
+    enabled: false
+  database:
+    create: false
+block:
+  autoscaling:
+    enabled: false
+block-db:
   autoscaling:
     enabled: false
   database:
@@ -1369,15 +1409,18 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Thirteen `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled` and eleven `autoscaling.enabled`
-# (memory P8's expand step stated four `tls.enabled` here too; its contract
-# step moved them to the adopter sources, as tag P6's did) — and thirteen
-# `create`: eight in `platform` and one `database.create` in each of the five
+# and a bare cluster declares nothing. Twenty-three `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled`, fifteen `autoscaling.enabled`,
+# and the agent-prompt and block pairs' six `tls.enabled` (`agent-prompt.tls`,
+# `agent-prompt.agentPromptDb.tls`, `agent-prompt-db.tls`, `block.tls`,
+# `block.blockDb.tls`, `block-db.tls`), which `chart/values.yaml` states only
+# for P7's K-8 expand step (memory P8's and tag P6's expand steps did the same;
+# their contract steps moved them to the adopter sources) — and fifteen
+# `create`: eight in `platform` and one `database.create` in each of the seven
 # `-db` charts. Asserted as equalities rather than floors, because a key that
 # stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 13
-CREATE_KEYS_IN_THE_PARENTS_VALUES = 13
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 23
+CREATE_KEYS_IN_THE_PARENTS_VALUES = 15
 
 
 def merged(base: dict, over: dict) -> dict:
@@ -2003,7 +2046,7 @@ def test_an_object_added_to_the_platform_layer_reddens_the_object_set_gate(tmp_p
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 840h\n",
+        "        renewBefore: 876h\n",
     )
     documents = adopter_render("-f", str(values))
     assert len(documents) == ADOPTER_OBJECTS + 1, (
@@ -2164,7 +2207,7 @@ def test_dropping_the_second_preflight_probe_reddens_the_hook_job_and_triple_gat
         "Job": 4,
         "Role": 2,
         "RoleBinding": 2,
-        "ServiceAccount": 14,
+        "ServiceAccount": 18,
     }, (
         f"the flip's kind-level census is {dict(kinds(documents))} and this test "
         f"expects the decomposition its own docstring names: one Job, one Role, "
@@ -2566,6 +2609,28 @@ GRPC_ENFORCE_WITHOUT_PRESENTER_CASES = [
         ['tag.tls.clientAuth is "required"', "memory.tag.tls.enabled is false"],
         id="tag-from-memory",
     ),
+    # P7 (K-8 expand): `block`'s caller is the gateway; each `-db` admits its
+    # own logic tier alone. No `agent-prompt` case: the gateway has no
+    # `agentPrompt` dial until AP6, which adds that clause.
+    pytest.param(
+        "block:\n  tls:\n    clientAuth: required\n    clientCaSecret: block-tls\n    clientCaSecretKey: ca.crt\n"
+        "gateway:\n  block:\n    tls:\n      enabled: false\n",
+        ['block.tls.clientAuth is "required"', "gateway.block.tls.enabled is false"],
+        id="block-from-gateway",
+    ),
+    pytest.param(
+        "agent-prompt-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: agent-prompt-db-tls\n"
+        "    clientCaSecretKey: ca.crt\n"
+        "agent-prompt:\n  agentPromptDb:\n    tls:\n      enabled: false\n",
+        ['agent-prompt-db.tls.clientAuth is "required"', "agent-prompt.agentPromptDb.tls.enabled is false"],
+        id="agent-prompt-db-from-agent-prompt",
+    ),
+    pytest.param(
+        "block-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: block-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "block:\n  blockDb:\n    tls:\n      enabled: false\n",
+        ['block-db.tls.clientAuth is "required"', "block.blockDb.tls.enabled is false"],
+        id="block-db-from-block",
+    ),
 ]
 
 
@@ -2637,6 +2702,30 @@ EMPTY_CALLER_SECRET_CASES = [
         'tag.tls.clientAuth is "required"',
         "memory.tag.tls.clientCertSecret is \"\"",
         id="tag-from-memory",
+    ),
+    # P7: the shared gateway leaf on `block`'s dial, and each logic tier's own
+    # key shape on its `-db` dial.
+    pytest.param(
+        "block:\n  tls:\n    clientAuth: required\n    clientCaSecret: block-tls\n    clientCaSecretKey: ca.crt\n"
+        "gateway:\n  block:\n    tls:\n      enabled: true\n  clientCertificate:\n    secret: \"\"\n",
+        'block.tls.clientAuth is "required"',
+        "gateway.clientCertificate.secret is \"\"",
+        id="block-from-gateway",
+    ),
+    pytest.param(
+        "agent-prompt-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: agent-prompt-db-tls\n"
+        "    clientCaSecretKey: ca.crt\n"
+        "agent-prompt:\n  agentPromptDb:\n    tls:\n      enabled: true\n      clientCertSecret: \"\"\n",
+        'agent-prompt-db.tls.clientAuth is "required"',
+        "agent-prompt.agentPromptDb.tls.clientCertSecret is \"\"",
+        id="agent-prompt-db-from-agent-prompt",
+    ),
+    pytest.param(
+        "block-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: block-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "block:\n  blockDb:\n    tls:\n      enabled: true\n      clientCertSecret: \"\"\n",
+        'block-db.tls.clientAuth is "required"',
+        "block.blockDb.tls.clientCertSecret is \"\"",
+        id="block-db-from-block",
     ),
 ]
 
@@ -2797,6 +2886,18 @@ GRPC_CLIENT_SECRET_TYPO_CASES = [
         "memory:\n  tag:\n    tls:\n      clientCertSecret: memroy-client-tls\n",
         "memroy-client-tls",
         id="memory-to-tag",
+    ),
+    pytest.param(
+        "agent-prompt.agentPromptDb.tls.clientCertSecret",
+        "agent-prompt:\n  agentPromptDb:\n    tls:\n      clientCertSecret: agnet-prompt-client-tls\n",
+        "agnet-prompt-client-tls",
+        id="agent-prompt-to-agent-prompt-db",
+    ),
+    pytest.param(
+        "block.blockDb.tls.clientCertSecret",
+        "block:\n  blockDb:\n    tls:\n      clientCertSecret: blokc-client-tls\n",
+        "blokc-client-tls",
+        id="block-to-block-db",
     ),
     # THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the parent
     # defaults it to `seeder-client-tls`, which `platform` 0.2.6 issues, and a
@@ -3031,6 +3132,26 @@ GRPC_SERVER_CLIENT_CA_SECRET_KEYS = [
         "memory-db.tls.clientCaSecret",
         "memory-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
         id="memory-db",
+    ),
+    pytest.param(
+        "agent-prompt.tls.clientCaSecret",
+        "agent-prompt:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="agent-prompt",
+    ),
+    pytest.param(
+        "agent-prompt-db.tls.clientCaSecret",
+        "agent-prompt-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="agent-prompt-db",
+    ),
+    pytest.param(
+        "block.tls.clientCaSecret",
+        "block:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="block",
+    ),
+    pytest.param(
+        "block-db.tls.clientCaSecret",
+        "block-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="block-db",
     ),
 ]
 
@@ -3573,13 +3694,13 @@ def test_a_sixteenth_certificate_reddens_the_ladder_gate(tmp_path: Path) -> None
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 840h\n",
+        "        renewBefore: 876h\n",
     )
     failures = ladder_failures(
         adopter_render("-f", str(values)), CERTIFICATES_AT_R5, LADDER
     )
     assert failures, "an extra Certificate did not redden the ladder gate"
-    assert "expected 21 Certificate objects, found 22" in "\n".join(failures), failures
+    assert "expected 27 Certificate objects, found 28" in "\n".join(failures), failures
 
 
 def test_two_leaves_sharing_a_rung_redden_the_ladder_gate(tmp_path: Path) -> None:
@@ -3635,6 +3756,10 @@ def probes_declared(documents: list[dict]) -> list[str]:
 
 
 AUTOSCALING_MODULES = (
+    "agent-prompt",
+    "agent-prompt-db",
+    "block",
+    "block-db",
     "gateway",
     "iam",
     "iam-db",
@@ -3647,7 +3772,7 @@ AUTOSCALING_MODULES = (
     "task",
     "task-db",
 )
-DATABASE_MODULES = ("iam-db", "memory-db", "project-db", "tag-db", "task-db")
+DATABASE_MODULES = ("agent-prompt-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
 
 
 # THE OFF END OF EACH PAIR. It moves BOTH members, which is what makes it the
@@ -3703,7 +3828,7 @@ def prometheus_address_failures(documents: list[dict]) -> list[str]:
     }
     failures = []
     if sorted(queried) != sorted(AUTOSCALING_MODULES):
-        failures.append(f"ScaledObjects render for {sorted(queried)}, not the eleven modules")
+        failures.append(f"ScaledObjects render for {sorted(queried)}, not the fifteen modules")
     failures += [
         f"`{name}` queries {addresses} and the preflight probes {probed}"
         for name, addresses in sorted(queried.items())
@@ -5725,7 +5850,7 @@ def duplicated_names(declared: list[tuple[str, str]]) -> dict[str, list[str]]:
     return {name: where for name, where in places.items() if len(where) > 1}
 
 
-@pytest.mark.parametrize("module", ["task-db", "iam-db", "project-db", "tag-db"])
+@pytest.mark.parametrize("module", ["task-db", "iam-db", "project-db", "tag-db", "agent-prompt-db", "block-db"])
 def test_one_modules_create_toggle_aborts_the_whole_parent_render_and_names_the_module(
     module: str, tmp_path: Path
 ) -> None:
@@ -7864,8 +7989,22 @@ def test_the_operators_example_installs_prometheus_where_the_modules_query_it(
     assert PROMETHEUS_SERVICE in services, services
     name, namespace = PROMETHEUS_SERVICE
     with tarfile.open(pinned, "r:gz") as archive:
+        bundled = set(archive.getnames())
         for module in AUTOSCALING_MODULES:
-            values = yaml.safe_load(archive.extractfile(f"yadgar/charts/{module}/values.yaml").read())
+            # THE PIN MAY PREDATE A MODULE THIS HEAD ADDS (tag P6, and again P7:
+            # the agent-prompt and block pairs join `AUTOSCALING_MODULES` before
+            # the examples pin a parent that bundles them). Such a module is read
+            # from HEAD's own vendored chart instead, so every module is still
+            # checked; only the source of its default moves. The K-8 contract
+            # step, once the examples pin a parent with them, can drop it again.
+            member = f"yadgar/charts/{module}/values.yaml"
+            if member in bundled:
+                values = yaml.safe_load(archive.extractfile(member).read())
+            else:
+                tarballs = sorted((CHART / "charts").glob(f"{module}-[0-9]*.tgz"))
+                assert len(tarballs) == 1, (module, tarballs)
+                with tarfile.open(tarballs[0], "r:gz") as vendored:
+                    values = yaml.safe_load(vendored.extractfile(f"{module}/values.yaml").read())
             assert values["autoscaling"]["prometheusAddress"] == f"http://{name}.{namespace}.svc.cluster.local", module
 
 
@@ -8685,7 +8824,7 @@ AVAILABILITY_KEYS = (
     ("topologySpread", "whenUnsatisfiable"),
     ("topologySpread", "topologyKey"),
 )
-DB_CHARTS = ("iam-db", "memory-db", "project-db", "tag-db", "task-db")
+DB_CHARTS = ("agent-prompt-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
 
 
 def vendored_values(module: str) -> dict:

@@ -717,6 +717,22 @@ read `leaves` at all, so it does not need it.
 {{- if $memoryDbClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" "memory-db.tls.clientCaSecret" "name" $memoryDbClientCa) -}}
 {{- end -}}
+{{- $agentPromptClientCa := default "" (default dict (default dict (default dict (index .Subcharts "agent-prompt")).Values).tls).clientCaSecret -}}
+{{- if $agentPromptClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "agent-prompt.tls.clientCaSecret" "name" $agentPromptClientCa) -}}
+{{- end -}}
+{{- $agentPromptDbClientCa := default "" (default dict (default dict (default dict (index .Subcharts "agent-prompt-db")).Values).tls).clientCaSecret -}}
+{{- if $agentPromptDbClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "agent-prompt-db.tls.clientCaSecret" "name" $agentPromptDbClientCa) -}}
+{{- end -}}
+{{- $blockClientCa := default "" (default dict (default dict (default dict (index .Subcharts "block")).Values).tls).clientCaSecret -}}
+{{- if $blockClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "block.tls.clientCaSecret" "name" $blockClientCa) -}}
+{{- end -}}
+{{- $blockDbClientCa := default "" (default dict (default dict (default dict (index .Subcharts "block-db")).Values).tls).clientCaSecret -}}
+{{- if $blockDbClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "block-db.tls.clientCaSecret" "name" $blockDbClientCa) -}}
+{{- end -}}
 {{- range $clientCaSecrets -}}
 {{- if eq .name $internalCaName -}}
 {{- $refusals = append $refusals (printf (join "" (list
@@ -858,6 +874,21 @@ MEMORY P8 ADDS `memory.memoryDb.tls.clientCertSecret` and
 {{- $memoryTagCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).clientCertSecret -}}
 {{- if $memoryTagCallerSecret -}}
 {{- $clientSecrets = append $clientSecrets (dict "key" "memory.tag.tls.clientCertSecret" "name" $memoryTagCallerSecret "runs" true) -}}
+{{- end -}}
+{{/*
+P7 ADDS `agent-prompt.agentPromptDb.tls.clientCertSecret` and
+`block.blockDb.tls.clientCertSecret`, the leaves `agent-prompt` and `block`
+present to their `-db` modules (`agent-prompt-client-tls`, CN
+`agent-prompt-caller`; `block-client-tls`, CN `block-caller`; `platform` 0.3.1),
+read the same way at the pinned `agent-prompt` 0.1.2 and `block` 0.1.2.
+*/}}
+{{- $agentPromptDbCallerSecret := default "" (default dict (default dict (default dict (default dict (index .Subcharts "agent-prompt")).Values).agentPromptDb).tls).clientCertSecret -}}
+{{- if $agentPromptDbCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "agent-prompt.agentPromptDb.tls.clientCertSecret" "name" $agentPromptDbCallerSecret "runs" true) -}}
+{{- end -}}
+{{- $blockDbCallerSecret := default "" (default dict (default dict (default dict (default dict (index .Subcharts "block")).Values).blockDb).tls).clientCertSecret -}}
+{{- if $blockDbCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "block.blockDb.tls.clientCertSecret" "name" $blockDbCallerSecret "runs" true) -}}
 {{- end -}}
 {{/*
 THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the Secret its Job
@@ -1152,6 +1183,61 @@ on its `memory` dial (gateway 0.19.0, memory M6).
       "memory.tag.tls.clientCertSecret is %q. Set memory.tag.tls.enabled true and name "
       "memory.tag.tls.clientCertSecret, or set tag.tls.clientAuth back to \"off\"."))
       $tagTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+THE AGENT-PROMPT AND BLOCK PAIRS (P7, yadgarhq/docs plans/the-agent-prompt-module.md
+and plans/the-block-module.md). Three presenter clauses, the shapes of the tag
+pair's. `block`'s caller in this estate is `gateway`, which presents
+`gateway.clientCertificate.secret` on its `block` dial (gateway block B6).
+`agent-prompt-db`'s only caller is `agent-prompt`, which presents
+`agent-prompt.agentPromptDb.tls.clientCertSecret`; `block-db`'s only caller is
+`block`, which presents `block.blockDb.tls.clientCertSecret`. No clause covers
+`agent-prompt`'s own `tls.clientAuth` yet: its caller is the gateway, and the
+pinned gateway has no `agentPrompt` dial until AP6, which adds the clause.
+*/}}
+{{- $blockTls := default dict (default dict (default dict .Subcharts.block).Values).tls -}}
+{{- if and (kindIs "string" $blockTls.clientAuth) (has $blockTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.gateway).Values).block).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict .Subcharts.gateway).Values).clientCertificate).secret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "block.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "gateway — block's caller in this estate — presents none: gateway.block.tls.enabled "
+      "is %t and gateway.clientCertificate.secret is %q. Set gateway.block.tls.enabled true and "
+      "name gateway.clientCertificate.secret, or set block.tls.clientAuth back to \"off\"."))
+      $blockTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{- $agentPromptDbTls := default dict (default dict (default dict (index .Subcharts "agent-prompt-db")).Values).tls -}}
+{{- if and (kindIs "string" $agentPromptDbTls.clientAuth) (has $agentPromptDbTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict (index .Subcharts "agent-prompt")).Values).agentPromptDb).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict (index .Subcharts "agent-prompt")).Values).agentPromptDb).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "agent-prompt-db.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "agent-prompt — agent-prompt-db's only caller in this estate — presents none: "
+      "agent-prompt.agentPromptDb.tls.enabled is %t and agent-prompt.agentPromptDb.tls.clientCertSecret is %q. Set "
+      "agent-prompt.agentPromptDb.tls.enabled true and name agent-prompt.agentPromptDb.tls.clientCertSecret, or set "
+      "agent-prompt-db.tls.clientAuth back to \"off\"."))
+      $agentPromptDbTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{- $blockDbTls := default dict (default dict (default dict (index .Subcharts "block-db")).Values).tls -}}
+{{- if and (kindIs "string" $blockDbTls.clientAuth) (has $blockDbTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict (index .Subcharts "block")).Values).blockDb).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict (index .Subcharts "block")).Values).blockDb).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "block-db.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "block — block-db's only caller in this estate — presents none: "
+      "block.blockDb.tls.enabled is %t and block.blockDb.tls.clientCertSecret is %q. Set "
+      "block.blockDb.tls.enabled true and name block.blockDb.tls.clientCertSecret, or set "
+      "block-db.tls.clientAuth back to \"off\"."))
+      $blockDbTls.clientAuth $callerEnabled $callerSecret) -}}
 {{- end -}}
 {{- end -}}
 
@@ -1453,7 +1539,7 @@ There is no comparison with the gateway's bound: Max ruled a value above it.
 
 {{/*
 THE CALLER'S REQUEST TIMEOUT MUST EXCEED ITS DATABASE MODULE'S POOL WAIT (yaadgaar
-#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag` and `memory` each dial their `-db` module
+#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag`, `memory`, `agent-prompt` and `block` each dial their `-db` module
 over `yadgar-dial` with `<dial>.requestTimeoutSeconds`, a value in the CALLER's
 chart. The `-db` module bounds its pool wait with
 `database.acquireTimeoutSeconds`, a value in ITS chart, and cannot read the
@@ -1476,7 +1562,7 @@ schema and render checks own the type, and a refusal here must never be the firs
 word on a shape they would name better. EQUAL IS REFUSED. Compared as numbers,
 never as strings.
 */}}
-{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") -}}
+{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") (list "agent-prompt" "agentPromptDb" "agent-prompt-db") (list "block" "blockDb" "block-db") -}}
 {{- $caller := index $pair 0 -}}
 {{- $dial := index $pair 1 -}}
 {{- $database := index $pair 2 -}}
