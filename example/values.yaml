@@ -312,6 +312,17 @@ gateway:
     tls:
       enabled: true
       caSecret: memory-tls
+  # THE DIAL TO `block` (block B6, K-8's fixture step). gateway 0.22.4
+  # declares these keys and renders nothing from them. The gateway release
+  # that carries the block B6 contract dials `block` and requires all three
+  # with no chart default. The schema closes the block: state no other key.
+  # `platform` mints the `block-tls` leaf and `block` serves TLS on it, so
+  # the dial is TLS too.
+  block:
+    host: block
+    tls:
+      enabled: true
+      caSecret: block-tls
   # THE BROKER AND CACHE DIALS THIS GATEWAY MAKES, stated at the off posture
   # for the reason given above: `platform` declares these but renders
   # neither TLS hop yet.
