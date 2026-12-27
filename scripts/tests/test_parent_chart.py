@@ -5327,6 +5327,11 @@ ADOPTER_ONLY_KEYS = {
     "gateway.memory.host",
     "gateway.memory.tls.enabled",
     "gateway.memory.tls.caSecret",
+    # Background B1, K-8's "fixture" step (ADR-1851 step 2): `task-db` 0.12.5
+    # (task-db#218) declares `retention.claimDays`, R-b with no default
+    # (ADR-1841); task-db#217 makes it required. The parent's `values.yaml`
+    # must not write it.
+    "task-db.retention.claimDays",
     "iam.nats.tls.enabled",
     "platform.nats.tls.enabled",
     "platform.nats.tls.clientAuth",
@@ -6953,6 +6958,12 @@ assert MEMORY_DIAL_KEYS == {
     "gateway.memory.tls.caSecret",
 }, sorted(MEMORY_DIAL_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background B1, K-8's
+# "fixture" step, ADR-1851): the D9 claim replay window `task-db` 0.12.5
+# declares and task-db#217 requires with no chart default.
+RETENTION_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".retention." in key}
+assert RETENTION_KEYS == {"task-db.retention.claimDays"}, sorted(RETENTION_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
 # exception list `default_disagreements` walks past (the two edge-issuer keys,
 # the eight NATS/valkey keys above, the six `clientAuth` keys above, the five
@@ -6962,7 +6973,7 @@ assert MEMORY_DIAL_KEYS == {
 TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS
+} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - RETENTION_KEYS
 assert len(TWELVE_TLS_SWITCHES) == 19, sorted(TWELVE_TLS_SWITCHES)  # twelve, the tag pair's three (tag P6) and the memory pair's four (memory P8)
 
 
