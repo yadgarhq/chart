@@ -572,6 +572,8 @@ THE_CALLER_DATABASE_PAIRS = (
     ("iam", "iamDb", "iam-db"),
     ("tag", "tagDb", "tag-db"),
     ("memory", "memoryDb", "memory-db"),
+    ("agent-prompt", "agentPromptDb", "agent-prompt-db"),
+    ("block", "blockDb", "block-db"),
 )
 
 

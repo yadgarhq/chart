@@ -227,6 +227,64 @@ memory-db:
   projectValidation:
     mode: "enforcing"
     orgGrants: "counting"
+# ─── the agent-prompt and block pairs (P7, K-8 EXPAND; ADR-0857) ─────────────
+#
+# THE ONE PLACE THIS FILE STATES A MODULE'S `tls.*`, AND IT IS TEMPORARY, as the
+# tag pair's was in tag P6 (chart#126) and the memory pair's in memory P8
+# (chart#132). The four charts arrive with `tls.enabled`, `tls.clientAuth` and
+# `<dial>.tls.enabled` required and undefaulted (ADR-1851), and the two example
+# Applications and `chart/ci/values.yaml` are rendered against a PUBLISHED
+# parent that declares none of these modules, so none of them can state the
+# switches in the change that adds the dependency. This block is the expand
+# step: TLS on for all four servers and for both `<m> → <m>-db` dials, and
+# `clientAuth: "off"`, the one mode the D80 pass survives when it flips every
+# `enabled` key false. No client leaf is presented on the `-db` dials yet
+# (`platform` 0.3.1 mints `agent-prompt-client-tls` and `block-client-tls`):
+# nothing verifies one in these defaults, and the contract step states them with
+# `"required"`. The contract step moves these keys into the adopter sources at
+# the live posture and deletes them here. `yadgarhq/argocd` states the live
+# posture itself.
+agent-prompt:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  agentPromptDb:
+    tls:
+      enabled: true
+agent-prompt-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+block:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  blockDb:
+    tls:
+      enabled: true
+block-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  # block-db retention (ADR-1721 tombstones, ADR-1841 claims): R-b, schema
+  # required with no default in the block-db chart; the estate sets both.
+  # 30 days each, the value the estate states for task-db's and project-db's
+  # `retention.claimDays`. The contract step moves both to the adopter sources.
+  retention:
+    tombstoneDays: 30
+    claimDays: 30
 
 # ─── the D35 seeder's transport (plans/the-d35-seeder.md stage 6) ────────────
 #
