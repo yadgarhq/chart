@@ -5327,6 +5327,16 @@ ADOPTER_ONLY_KEYS = {
     "gateway.memory.host",
     "gateway.memory.tls.enabled",
     "gateway.memory.tls.caSecret",
+    # Block B6, K-8's "fixture" step (ADR-1851): `gateway` 0.22.4 declares the
+    # three keys the block B6 contract requires with no chart default:
+    # `block.host` (ADR-0705 R-c), `block.tls.enabled` (ADR-0845) and
+    # `block.tls.caSecret` (R-a). Its schema closes the `block` block: no
+    # `port`, `requestTimeoutSeconds`, `tls.caSecretKey` or `tls.domain`.
+    # The parent's `values.yaml` must not write them either (`BLOCK_DIAL_KEYS`
+    # below).
+    "gateway.block.host",
+    "gateway.block.tls.enabled",
+    "gateway.block.tls.caSecret",
     # Background B1, K-8's "fixture" step (ADR-1851 step 2): `task-db` 0.12.5
     # (task-db#218) declares `retention.claimDays`, R-b with no default
     # (ADR-1841); task-db#217 makes it required. The parent's `values.yaml`
@@ -6963,6 +6973,17 @@ assert MEMORY_DIAL_KEYS == {
     "gateway.memory.tls.caSecret",
 }, sorted(MEMORY_DIAL_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (block B6, K-8's
+# "fixture" step): the gateway's dial to `block`, which `gateway` 0.22.4
+# declares and the B6 contract requires with no chart default. A SEPARATE
+# constant for `MEMORY_DIAL_KEYS`' reason.
+BLOCK_DIAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("gateway.block.")}
+assert BLOCK_DIAL_KEYS == {
+    "gateway.block.host",
+    "gateway.block.tls.enabled",
+    "gateway.block.tls.caSecret",
+}, sorted(BLOCK_DIAL_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background B1 and B2,
 # K-8's "fixture" step, ADR-1851): the D9 claim replay window that `task-db`
 # 0.12.5 and `project-db` 0.11.6 declare, and that B1 and B2 require with no
@@ -6982,7 +7003,7 @@ assert RETENTION_KEYS == {
 TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - RETENTION_KEYS
+} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - RETENTION_KEYS
 assert len(TWELVE_TLS_SWITCHES) == 19, sorted(TWELVE_TLS_SWITCHES)  # twelve, the tag pair's three (tag P6) and the memory pair's four (memory P8)
 
 
@@ -7021,6 +7042,32 @@ def test_the_memory_dial_is_stated_in_every_adopter_source() -> None:
         "gateway.memory.tls.enabled": True,
         "gateway.memory.tls.caSecret": "memory-tls",
     }
+    stated = {name: {k: value_at(values, k) for k in want} for name, values in sources.items()}
+    assert stated == {name: want for name in sources}, stated
+
+
+def test_the_block_dial_is_stated_in_every_adopter_source() -> None:
+    """Block B6, K-8's fixture: `gateway.block` is stated in
+    `example/values.yaml`, both parent examples and `chart/ci/values.yaml` at the
+    values the contract needs: `host: block`, `tls.enabled: true` and
+    `tls.caSecret: block-tls`. `platform` mints the `block-tls` leaf and `block`
+    serves TLS on it, so the dial and the listener agree, as for `memory`. The
+    `gateway` schema closes the block, so no other key is stated.
+    """
+    sources = {
+        "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
+        "chart/ci/values.yaml": yaml.safe_load(EXPLICIT_TLS.read_text()),
+    }
+    for name, document in parent_examples().items():
+        sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
+    want = {
+        "gateway.block.host": "block",
+        "gateway.block.tls.enabled": True,
+        "gateway.block.tls.caSecret": "block-tls",
+    }
+    for name, values in sources.items():
+        assert set(value_at(values, "gateway.block")) == {"host", "tls"}, name
+        assert set(value_at(values, "gateway.block.tls")) == {"enabled", "caSecret"}, name
     stated = {name: {k: value_at(values, k) for k in want} for name, values in sources.items()}
     assert stated == {name: want for name in sources}, stated
 

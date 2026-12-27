@@ -333,6 +333,13 @@ TAG_NOT_IN_PARENT = (
     "land before that pin. The pin that carries gateway#261 replaces this entry with a gateway Dial "
     "adapter (`tag.host`, `tag.port`, `tag.tls.enabled`) and the `gateway→tag:50052` edge"
 )
+BLOCK_NOT_YET = (
+    "the gateway's `block` dial (block B6, yaadgaar #812): `block` IS a dependency of this chart, but the "
+    "pinned `gateway` (0.22.4, the expand) renders no `BLOCK_*` env yet; only the block B6 contract's "
+    "release does. An adapter row naming env the render does not set is itself a failure, so the row "
+    "cannot land before that pin. The pin that carries the contract replaces this entry with a gateway "
+    "Dial adapter (`block.host`, `block.port`, `block.tls.enabled`) and the `gateway→block:50052` edge"
+)
 CNPG = (
     "PostgreSQL dial: CloudNativePG creates the `<cluster>-rw` Service (`memory-db-pg-rw` at memory-db 0.2.0) "
     "from the `Cluster` at runtime, so no Service is in the render to check the port against; with "
@@ -353,6 +360,8 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
     ("gateway", "TAG_HOST"): TAG_NOT_IN_PARENT,
     ("gateway", "TAG_PORT"): TAG_NOT_IN_PARENT,
+    ("gateway", "BLOCK_HOST"): BLOCK_NOT_YET,
+    ("gateway", "BLOCK_PORT"): BLOCK_NOT_YET,
 }
 
 # WHAT AN ENV VAR NAMED LIKE A DIAL LOOKS LIKE. `METRICS_LISTEN` and `LISTEN`
