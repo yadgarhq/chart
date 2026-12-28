@@ -879,6 +879,17 @@ configuration, the same false positive `.runs` already closes below for
 {{- $clientSecrets = append $clientSecrets (dict "key" "tag.tagDb.tls.clientCertSecret" "name" $tagCallerSecret "runs" true "expect" "tag-caller" "gate" "") -}}
 {{- end -}}
 {{/*
+`tag.valkey.tls.clientCertSecret` (tag 0.1.6 schema; no default, so only the
+schema declares it): the leaf `tag` presents to Valkey. `"runs" $valkeyRuns`,
+as `iam.nats` carries `$natsRuns`: a bring-your-own cache mints its own leaf
+under a name this chart never issues. Valkey's `--tls-auth-clients` verifies
+only the CA, so `tag-caller` is the identity rule, not a runtime gate.
+*/}}
+{{- $tagValkeyCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.tag).Values).valkey).tls).clientCertSecret -}}
+{{- if $tagValkeyCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "tag.valkey.tls.clientCertSecret" "name" $tagValkeyCallerSecret "runs" $valkeyRuns "expect" "tag-caller" "gate" "") -}}
+{{- end -}}
+{{/*
 MEMORY P8 ADDS `memory.memoryDb.tls.clientCertSecret` and
 `memory.tag.tls.clientCertSecret`, the leaf `memory` presents on its two dials
 (`memory-client-tls`, CN `memory-caller`), read the same way at the pinned
@@ -891,6 +902,17 @@ MEMORY P8 ADDS `memory.memoryDb.tls.clientCertSecret` and
 {{- $memoryTagCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).clientCertSecret -}}
 {{- if $memoryTagCallerSecret -}}
 {{- $clientSecrets = append $clientSecrets (dict "key" "memory.tag.tls.clientCertSecret" "name" $memoryTagCallerSecret "runs" true "expect" "memory-caller" "gate" "") -}}
+{{- end -}}
+{{/*
+memory 0.2.1's THIRD DIAL (review of chart#152): `memory.queue.tls.clientCertSecret`,
+the leaf `memory` presents to `queue`. `queue` admits only `memory-caller` on
+EnqueueWrite (`src/service/caller.rs` `MEMORY`), so the same leaf as memory's
+other two dials. `"runs" true` like them: a name memory mounts is checked
+whether or not the hop's `tls.enabled` is on.
+*/}}
+{{- $memoryQueueCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).queue).tls).clientCertSecret -}}
+{{- if $memoryQueueCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "memory.queue.tls.clientCertSecret" "name" $memoryQueueCallerSecret "runs" true "expect" "memory-caller" "gate" "queue's caller gate (MEMORY on EnqueueWrite) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
 P7 ADDS `agent-prompt.agentPromptDb.tls.clientCertSecret` and
@@ -957,15 +979,18 @@ an adopter's override included. No `<caller>-client-tls` naming convention is
 assumed.
 
 `.expect` IS THE PARENT'S TABLE, set at each gather site above, each value read
-from the server's own constant at the pin (`.gate` names it). Six keys have a
+from the server's own constant at the pin (`.gate` names it). Seven keys have a
 runtime gate: gateway's leaf (iam, project, memory, audit), iam-db, project-db,
-memory-db, audit-db, and the seeder's (project, iam). Five have none at their
-pins — task-db, tag-db, tag (from memory), agent-prompt-db and block-db verify
-only the CA — and carry `.expect` anyway, as an identity rule: `platform`
+memory-db, queue (from memory), audit-db, and the seeder's (project, iam). Six
+have none at their pins — task-db, tag-db, tag (from memory), agent-prompt-db,
+block-db and Valkey (from tag) verify only the CA — and carry `.expect` anyway,
+as an identity rule: `platform`
 documents the `-caller` CN as the caller's identity, so a leaf naming another
 module is a mistake the day such a gate lands, and its message says no gate
 refuses it today. `iam.nats.tls.clientCertSecret` carries no `.expect`: the broker
 authorizes by user and password, not by CN.
+`test_every_client_leaf_key_a_pinned_subchart_declares_is_gathered` reddens on a
+pinned subchart's client-leaf key that is neither gathered here nor exempt.
 
 SKIPPED WHEN THE NAME IS NOT A LEAF (the refusal above already names it, once),
 and when the leaf's `commonName` is not a string (`platform`'s own render check

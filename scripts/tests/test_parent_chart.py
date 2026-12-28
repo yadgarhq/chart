@@ -3220,6 +3220,12 @@ CLIENT_LEAF_WRONG_CN_CASES = [
         "block-client-tls", "block-caller", "agent-prompt-caller",
         id="agent-prompt-db",
     ),
+    pytest.param(
+        "tag.valkey.tls.clientCertSecret",
+        "tag:\n  valkey:\n    tls:\n      clientCertSecret: memory-client-tls\n",
+        "memory-client-tls", "memory-caller", "tag-caller",
+        id="tag-to-valkey",
+    ),
 ]
 
 
@@ -3279,6 +3285,121 @@ def test_iams_nats_client_leaf_is_not_held_to_a_common_name(tmp_path: Path) -> N
     )
     documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
     assert documents
+
+
+# memory's THIRD dial (review of chart#152): `memory.queue.tls.clientCertSecret`.
+# `queue` admits only `memory-caller` on EnqueueWrite (queue `src/service/caller.rs`
+# `MEMORY`). memory 0.2.1 renders the hop only with `queue.host`/`port` set, so
+# the overlay sets them as a live install does.
+MEMORY_QUEUE_HOP = "memory:\n  queue:\n    host: queue\n    port: 50052\n    tls:\n      enabled: true\n      clientCertSecret: %s\n"
+
+
+def test_memorys_queue_leaf_whose_common_name_queue_does_not_admit_refuses(tmp_path: Path) -> None:
+    """The reviewer's case: `iam-client-tls` on memory's queue hop rendered exit 0."""
+    values = overlay(tmp_path / "memory-queue-iams-leaf.yaml", MEMORY_QUEUE_HOP % "iam-client-tls")
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert 'memory.queue.tls.clientCertSecret names the Secret "iam-client-tls"' in result.stderr, result.stderr
+    assert '"iam-caller"' in result.stderr, result.stderr
+    assert '"memory-caller"' in result.stderr, result.stderr
+    assert "EnqueueWrite" in result.stderr, result.stderr
+
+
+def test_a_typo_in_memorys_queue_client_secret_refuses_against_the_leaf_map(tmp_path: Path) -> None:
+    """PART 1 gathers the queue key too: a name that is not a leaf refuses."""
+    values = overlay(tmp_path / "memory-queue-typo.yaml", MEMORY_QUEUE_HOP % "memroy-client-tls")
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert "memory.queue.tls.clientCertSecret" in result.stderr, result.stderr
+    assert '"memroy-client-tls"' in result.stderr, result.stderr
+    assert "is not a key of platform.certificates.leaves" in result.stderr, result.stderr
+
+
+def test_memorys_own_leaf_on_the_queue_hop_renders(tmp_path: Path) -> None:
+    """The green half: `memory-client-tls` (CN `memory-caller`) on the queue hop renders."""
+    values = overlay(tmp_path / "memory-queue-own-leaf.yaml", MEMORY_QUEUE_HOP % "memory-client-tls")
+    assert render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+
+
+def test_a_bring_your_own_cache_with_a_custom_tag_valkey_client_secret_has_no_false_refusal(tmp_path: Path) -> None:
+    """`tag.valkey` carries `"runs" $valkeyRuns`: with `platform.valkey.create: false` the name is the adopter's own."""
+    values = overlay(
+        tmp_path / "bring-your-own-cache-tag-valkey.yaml",
+        "platform:\n  valkey:\n    create: false\ntag:\n  valkey:\n    tls:\n      clientCertSecret: my-caches-client-tls\n",
+    )
+    assert render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+
+
+# ── THE TRIPWIRE: every client-leaf key a pinned subchart declares is gathered ──
+#
+# A module release that adds a dial adds a client-leaf key, and nothing made the
+# parent gather it: `memory.queue.tls.clientCertSecret` arrived with memory 0.2.1
+# and neither PART 1 nor the CN check read it. This reads every key ending in
+# `tls.clientCertSecret` or `clientCertificate.secret` out of the packaged
+# subcharts under `chart/charts/` — their `values.yaml` AND `values.schema.json`,
+# because a key with no default (the seeder's `project.tls.clientCertSecret`) is
+# only in the schema — and demands each be a `$clientSecrets` entry in
+# `_validate.tpl` carrying an `"expect"` CN, or be named below with a reason.
+CLIENT_LEAF_KEY_SUFFIXES = (("tls", "clientCertSecret"), ("clientCertificate", "secret"))
+
+# Gathered for PART 1, deliberately held to no CN. Every entry needs its reason.
+CLIENT_LEAF_CN_EXEMPT = {
+    "iam.nats.tls.clientCertSecret": (
+        "the NATS broker authorizes by user and password (platform nats.config.merge.authorization), not by CN"
+    ),
+}
+
+CLIENT_SECRET_ENTRY = re.compile(r'append \$clientSecrets \(dict "key" "([^"]+)"(.*)$', re.MULTILINE)
+CLIENT_SECRET_EXPECT = re.compile(r'"expect" "([^"]+)"')
+
+
+def declared_client_leaf_keys() -> dict[str, str]:
+    """Every client-leaf key the packaged subcharts declare, as key -> where it was read."""
+    def walk(node, path, schema):
+        if not isinstance(node, dict):
+            return
+        children = (node.get("properties") or {}) if schema else node
+        for name, child in children.items():
+            here = path + [str(name)]
+            if tuple(here[-2:]) in CLIENT_LEAF_KEY_SUFFIXES:
+                yield ".".join(here)
+            yield from walk(child, here, schema)
+
+    found: dict[str, str] = {}
+    for archive in sorted((CHART / "charts").glob("*.tgz")):
+        with tarfile.open(archive) as bundle:
+            for member in bundle.getmembers():
+                parts = member.name.split("/")
+                if not member.isfile() or len(parts) != 2 or parts[1] not in ("values.yaml", "values.schema.json"):
+                    continue
+                text = bundle.extractfile(member).read().decode()
+                schema = parts[1].endswith(".json")
+                document = json.loads(text) if schema else (yaml.safe_load(text) or {})
+                for key in walk(document, [parts[0]], schema):
+                    found.setdefault(key, f"{archive.name}:{member.name}")
+    return found
+
+
+def gathered_client_leaf_keys(template: str) -> dict[str, str]:
+    """`$clientSecrets` entries in `_validate.tpl`, as key -> expected CN ("" when none)."""
+    gathered = {}
+    for key, rest in CLIENT_SECRET_ENTRY.findall(template):
+        expect = CLIENT_SECRET_EXPECT.search(rest)
+        gathered[key] = expect.group(1) if expect else ""
+    return gathered
+
+
+def test_every_client_leaf_key_a_pinned_subchart_declares_is_gathered() -> None:
+    """A subchart's client-leaf key the parent neither gathers nor exempts reddens here."""
+    declared = declared_client_leaf_keys()
+    assert len(declared) >= 12, f"read only {sorted(declared)}: is `helm dependency update chart` run?"
+    gathered = gathered_client_leaf_keys((CHART / "templates" / "_validate.tpl").read_text())
+    missing = {key: where for key, where in declared.items() if key not in gathered}
+    assert not missing, f"not gathered by PART 1 and the CN check in _validate.tpl: {missing}"
+    no_cn = {key for key in declared if not gathered.get(key) and key not in CLIENT_LEAF_CN_EXEMPT}
+    assert not no_cn, f"gathered with no \"expect\" CN and no reason in CLIENT_LEAF_CN_EXEMPT: {sorted(no_cn)}"
+    stale = {key for key in CLIENT_LEAF_CN_EXEMPT if gathered.get(key)}
+    assert not stale, f"exempt but carries an \"expect\" anyway: {sorted(stale)}"
 
 
 # ── B-U6 PART 1b: the six servers' own `tls.clientCaSecret` (ruling R7) ──────
