@@ -173,6 +173,45 @@ memory-db:
   tls:
     enabled: true
     clientAuth: "off"
+agent-prompt:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  agentPromptDb:
+    tls:
+      enabled: true
+agent-prompt-db:
+  tls:
+    enabled: true
+    clientAuth: "off"
+block:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  blockDb:
+    tls:
+      enabled: true
+block-db:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  retention:
+    tombstoneDays: 30
+    claimDays: 30
+audit:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  auditDb:
+    tls:
+      enabled: true
+  nats:
+    tls:
+      enabled: false
+audit-db:
+  tls:
+    enabled: true
+    clientAuth: "off"
 platform:
   nats:
     tls:

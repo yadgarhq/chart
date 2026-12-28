@@ -510,25 +510,33 @@ memory-db:
     mode: "enforcing"
     orgGrants: "counting"
 
-# THE AGENT-PROMPT AND BLOCK PAIRS (P7, K-8 EXPAND). The same keys and values
-# `chart/values.yaml` states for this step, and the same reason: the two example
-# Applications pin a published parent with neither pair, so the live posture
-# (`"required"`, each server's own leaf as its client CA, `agent-prompt-client-tls`
-# and `block-client-tls` presented to the `-db`s) arrives here with the contract
-# step. Each pair moves together, as above:
+# THE AGENT-PROMPT, BLOCK AND AUDIT PAIRS (P7 and audit P7). Each pair moves
+# together, as above:
 #
-#   gateway.block.tls.enabled           + block.tls.enabled            (gateway → block)
-#   agent-prompt.agentPromptDb.tls.enabled + agent-prompt-db.tls.enabled (agent-prompt → agent-prompt-db)
-#   block.blockDb.tls.enabled           + block-db.tls.enabled         (block → block-db)
+#   gateway.block.tls.enabled              + block.tls.enabled            (gateway → block)
+#   agent-prompt.agentPromptDb.tls.enabled + agent-prompt-db.tls.enabled  (agent-prompt → agent-prompt-db)
+#   block.blockDb.tls.enabled              + block-db.tls.enabled         (block → block-db)
+#   audit.auditDb.tls.enabled              + audit-db.tls.enabled         (audit → audit-db)
+#   audit.nats.tls.enabled                 + platform.nats.tls.enabled    (audit → broker)
+#
+# `agent-prompt-client-tls`, `block-client-tls` and `audit-client-tls` are the
+# client leaves each logic tier presents to its `-db`. `agent-prompt` and
+# `block` require `gateway-client-tls`, the leaf the gateway's
+# `clientCertificate` presents. `audit` has no gRPC caller in this estate.
 agent-prompt:
   autoscaling:
     enabled: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    # Its caller presents `gateway-client-tls` (the gateway's `clientCertificate`).
+    clientAuth: "required"
+    clientCaSecret: agent-prompt-tls
+    clientCaSecretKey: ca.crt
   agentPromptDb:
     tls:
       enabled: true
+      clientCertSecret: agent-prompt-client-tls
 agent-prompt-db:
   autoscaling:
     enabled: true
@@ -536,16 +544,24 @@ agent-prompt-db:
     create: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    clientAuth: "required"
+    clientCaSecret: agent-prompt-db-tls
+    clientCaSecretKey: ca.crt
 block:
   autoscaling:
     enabled: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    # Its caller presents `gateway-client-tls` (the gateway's `clientCertificate`).
+    clientAuth: "required"
+    clientCaSecret: block-tls
+    clientCaSecretKey: ca.crt
   blockDb:
     tls:
       enabled: true
+      clientCertSecret: block-client-tls
 block-db:
   autoscaling:
     enabled: true
@@ -553,33 +569,30 @@ block-db:
     create: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    clientAuth: "required"
+    clientCaSecret: block-db-tls
+    clientCaSecretKey: ca.crt
   # block-db retention (ADR-1721 tombstones, ADR-1841 claims): R-b, schema
   # required with no default in the block-db chart; the estate sets both.
   # 30 days each, the value the estate states for task-db's and project-db's
-  # `retention.claimDays`. The contract step moves both to the adopter sources.
+  # `retention.claimDays`.
   retention:
     tombstoneDays: 30
     claimDays: 30
-
-# THE AUDIT PAIR (audit P7, K-8 EXPAND). The same keys and values
-# `chart/values.yaml` states for this step, and the same reason: the two example
-# Applications pin a published parent with neither module, so the live posture
-# (`"required"`, each server's own leaf as its client CA, `audit-client-tls`
-# presented to `audit-db` and to the broker) arrives here with the contract
-# step. Each pair moves together:
-#
-#   audit.auditDb.tls.enabled  + audit-db.tls.enabled        (audit → audit-db)
-#   audit.nats.tls.enabled     + platform.nats.tls.enabled   (audit → broker)
 audit:
   autoscaling:
     enabled: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    clientAuth: "required"
+    clientCaSecret: audit-tls
+    clientCaSecretKey: ca.crt
   auditDb:
     tls:
       enabled: true
+      clientCertSecret: audit-client-tls
   # THE BROKER HOP (audit AU6): `nats.tls.enabled` has no default (ADR-0845).
   # Stated at the off posture the adopter sources give `gateway.nats.tls` and
   # `iam.nats.tls`, because the broker in those sources serves plaintext
@@ -594,7 +607,10 @@ audit-db:
     create: true
   tls:
     enabled: true
-    clientAuth: "off"
+    # ledger 1616: required, as on the live estate. See iam's comment above.
+    clientAuth: "required"
+    clientCaSecret: audit-db-tls
+    clientCaSecretKey: ca.crt
 
 # THE D35 SEEDER, which writes your organisation's project registry through
 # `project` as one Argo-synced Job (plans/the-d35-seeder.md). These two names are

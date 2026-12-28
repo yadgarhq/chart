@@ -1435,19 +1435,14 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Twenty-nine `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled`, seventeen `autoscaling.enabled`,
-# the agent-prompt and block pairs' six `tls.enabled` (`agent-prompt.tls`,
-# `agent-prompt.agentPromptDb.tls`, `agent-prompt-db.tls`, `block.tls`,
-# `block.blockDb.tls`, `block-db.tls`), which `chart/values.yaml` states only
-# for P7's K-8 expand step, and the audit pair's four (`audit.tls`,
-# `audit.auditDb.tls`, `audit.nats.tls`, `audit-db.tls`), stated only for audit
-# P7's expand step (memory P8's and tag P6's expand steps did the same; their
-# contract steps moved them to the adopter sources) — and sixteen `create`:
+# and a bare cluster declares nothing. Nineteen `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled` and seventeen `autoscaling.enabled`
+# (the expand steps of tag P6, memory P8, P7 and audit P7 stated the pairs' `tls.enabled`
+# here too; their contract steps moved them to the adopter sources) — and sixteen `create`:
 # eight in `platform` and one `database.create` in each of the eight `-db`
 # charts. Asserted as equalities rather than floors, because a key that
 # stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 29
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 19
 CREATE_KEYS_IN_THE_PARENTS_VALUES = 16
 
 
@@ -3052,7 +3047,7 @@ GATEWAY_PRESENTS_NOTHING = (
         # K1 (below): `iam` also goes cleartext, in the SAME mapping (a second
         # `iam:` key would silently replace this one).
         + ("    enabled: false\n" if server == "iam" else "")
-        for server in ("iam", "task", "project", "tag", "memory")
+        for server in ("iam", "task", "project", "tag", "memory", "block")
     )
     # K1 (ADR-0972, ADR-0974): the K1 `iam` refuses `"off"` while its own TLS is
     # on, so `iam` goes cleartext here. With its own TLS off the K1 `iam`
@@ -3862,13 +3857,14 @@ NATS_REQUIRED_GATEWAY_AND_IAM_PRESENT = (
 )
 AUDIT_NATS_CLIENTAUTH_CASES = [
     pytest.param(
-        # the chart's own expand default: `audit.nats.tls.enabled: false`.
+        # the adopter sources' own posture: `audit.nats.tls.enabled: false`.
         "",
         "audit.nats.tls.enabled is false",
         id="audit-cleartext",
     ),
     pytest.param(
-        "audit:\n  nats:\n    tls:\n      enabled: true\n      caSecret: nats-tls\n      caSecretKey: ca.crt\n",
+        "audit:\n  nats:\n    tls:\n      enabled: true\n      caSecret: nats-tls\n      caSecretKey: ca.crt\n"
+        '  auditDb:\n    tls:\n      clientCertSecret: ""\n',
         'audit.auditDb.tls.clientCertSecret is ""',
         id="audit-empty",
     ),
@@ -5889,6 +5885,46 @@ ADOPTER_ONLY_KEYS = {
     "memory-db.tls.clientCaSecretKey",
     "memory.memoryDb.tls.clientCertSecret",
     "memory.tag.tls.clientCertSecret",
+    # P7 AND AUDIT P7, K-8's CONTRACT STEP (chart#149, chart#150 were the expand):
+    # the agent-prompt, block and audit pairs' switches, modes, authorities,
+    # client leaves and `block-db`'s retention windows move here from
+    # `chart/values.yaml`, as for tag P6 and memory P8.
+    "agent-prompt.tls.enabled",
+    "agent-prompt.agentPromptDb.tls.enabled",
+    "agent-prompt-db.tls.enabled",
+    "block.tls.enabled",
+    "block.blockDb.tls.enabled",
+    "block-db.tls.enabled",
+    "audit.tls.enabled",
+    "audit.auditDb.tls.enabled",
+    "audit.nats.tls.enabled",
+    "audit-db.tls.enabled",
+    "agent-prompt.tls.clientAuth",
+    "agent-prompt-db.tls.clientAuth",
+    "block.tls.clientAuth",
+    "block-db.tls.clientAuth",
+    "audit.tls.clientAuth",
+    "audit-db.tls.clientAuth",
+    "agent-prompt.tls.clientCaSecret",
+    "agent-prompt.tls.clientCaSecretKey",
+    "agent-prompt-db.tls.clientCaSecret",
+    "agent-prompt-db.tls.clientCaSecretKey",
+    "block.tls.clientCaSecret",
+    "block.tls.clientCaSecretKey",
+    "block-db.tls.clientCaSecret",
+    "block-db.tls.clientCaSecretKey",
+    "audit.tls.clientCaSecret",
+    "audit.tls.clientCaSecretKey",
+    "audit-db.tls.clientCaSecret",
+    "audit-db.tls.clientCaSecretKey",
+    "agent-prompt.agentPromptDb.tls.clientCertSecret",
+    "block.blockDb.tls.clientCertSecret",
+    "audit.auditDb.tls.clientCertSecret",
+    # `block-db` 0.2.0 requires both windows with no default (ADR-1721,
+    # ADR-1841); chart#149 stated them in `chart/values.yaml`, which was
+    # review F2's untested residue. The parent must not write them.
+    "block-db.retention.tombstoneDays",
+    "block-db.retention.claimDays",
 }
 
 # THE KEYS `chart/values.yaml` STATES AND THE EXAMPLE DOES NOT. `gateway.gateway.enabled`
@@ -7371,7 +7407,7 @@ def test_every_parent_example_renders_once_a_module_requires_tls_enabled(tmp_pat
 # `TWELVE_TLS_SWITCHES` so that set can subtract it out, the same way it
 # already subtracts the two edge-issuer keys.
 EIGHT_NATS_VALKEY_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".nats.tls." in key or ".valkey.tls." in key}
-assert len(EIGHT_NATS_VALKEY_TLS_KEYS) == 8, sorted(EIGHT_NATS_VALKEY_TLS_KEYS)
+assert len(EIGHT_NATS_VALKEY_TLS_KEYS) == 9, sorted(EIGHT_NATS_VALKEY_TLS_KEYS)  # eight, and `audit.nats.tls.enabled` (audit P7)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (B-P1, K-8's "fixture"
 # step for `tls.clientAuth`, ledger 925) — the same reason the two sets above
@@ -7386,7 +7422,7 @@ assert len(EIGHT_NATS_VALKEY_TLS_KEYS) == 8, sorted(EIGHT_NATS_VALKEY_TLS_KEYS)
 SIX_TLS_CLIENT_AUTH_KEYS = {
     key for key in ADOPTER_ONLY_KEYS if key.endswith(".tls.clientAuth")
 } - EIGHT_NATS_VALKEY_TLS_KEYS
-assert len(SIX_TLS_CLIENT_AUTH_KEYS) == 10, sorted(SIX_TLS_CLIENT_AUTH_KEYS)  # six, the tag pair's two (tag P6) and the memory pair's two (memory P8)
+assert len(SIX_TLS_CLIENT_AUTH_KEYS) == 16, sorted(SIX_TLS_CLIENT_AUTH_KEYS)  # six, the tag pair's two (tag P6), the memory pair's two (memory P8) and the agent-prompt, block and audit pairs' six (P7)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (ADR-0857's fixture
 # step for the seeder): the five `seeder.registry` leaves (three until team
@@ -7406,7 +7442,7 @@ MTLS_POSTURE_KEYS = {
     for key in ADOPTER_ONLY_KEYS
     if key.endswith((".tls.clientCaSecret", ".tls.clientCaSecretKey", ".tls.clientCertSecret", ".clientCertificate.secret"))
 }
-assert len(MTLS_POSTURE_KEYS) == 27, sorted(MTLS_POSTURE_KEYS)  # sixteen, the tag pair's five (tag P6) and the memory pair's six (memory P8)
+assert len(MTLS_POSTURE_KEYS) == 42, sorted(MTLS_POSTURE_KEYS)  # sixteen, the tag pair's five (tag P6), the memory pair's six (memory P8) and fifteen for the agent-prompt, block and audit pairs (P7)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (tag S8, K-8's
 # "fixture" step): `gateway.tag.tls.enabled`, which `gateway` 0.17.1 declares
@@ -7445,6 +7481,8 @@ RETENTION_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".retention." in key}
 assert RETENTION_KEYS == {
     "task-db.retention.claimDays",
     "project-db.retention.claimDays",
+    "block-db.retention.tombstoneDays",
+    "block-db.retention.claimDays",
 }, sorted(RETENTION_KEYS)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
@@ -7457,7 +7495,7 @@ TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
 } - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - RETENTION_KEYS
-assert len(TWELVE_TLS_SWITCHES) == 19, sorted(TWELVE_TLS_SWITCHES)  # twelve, the tag pair's three (tag P6) and the memory pair's four (memory P8)
+assert len(TWELVE_TLS_SWITCHES) == 28, sorted(TWELVE_TLS_SWITCHES)  # twelve, the tag pair's three (tag P6), the memory pair's four (memory P8) and nine for the agent-prompt, block and audit pairs (P7)
 
 
 def test_the_tag_tls_switch_is_true_in_every_adopter_source() -> None:
@@ -7671,6 +7709,12 @@ CI_EXPECTED_CLIENT_AUTH = {
     "tag-db.tls.clientAuth": "off",
     "memory.tls.clientAuth": "off",
     "memory-db.tls.clientAuth": "off",
+    "agent-prompt.tls.clientAuth": "off",
+    "agent-prompt-db.tls.clientAuth": "off",
+    "block.tls.clientAuth": "off",
+    "block-db.tls.clientAuth": "off",
+    "audit.tls.clientAuth": "off",
+    "audit-db.tls.clientAuth": "off",
 }
 assert CI_EXPECTED_CLIENT_AUTH.keys() == SIX_TLS_CLIENT_AUTH_KEYS, sorted(CI_EXPECTED_CLIENT_AUTH)
 
