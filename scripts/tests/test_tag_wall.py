@@ -574,6 +574,7 @@ THE_CALLER_DATABASE_PAIRS = (
     ("memory", "memoryDb", "memory-db"),
     ("agent-prompt", "agentPromptDb", "agent-prompt-db"),
     ("block", "blockDb", "block-db"),
+    ("audit", "auditDb", "audit-db"),
 )
 
 

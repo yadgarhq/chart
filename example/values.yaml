@@ -562,6 +562,40 @@ block-db:
     tombstoneDays: 30
     claimDays: 30
 
+# THE AUDIT PAIR (audit P7, K-8 EXPAND). The same keys and values
+# `chart/values.yaml` states for this step, and the same reason: the two example
+# Applications pin a published parent with neither module, so the live posture
+# (`"required"`, each server's own leaf as its client CA, `audit-client-tls`
+# presented to `audit-db` and to the broker) arrives here with the contract
+# step. Each pair moves together:
+#
+#   audit.auditDb.tls.enabled  + audit-db.tls.enabled        (audit → audit-db)
+#   audit.nats.tls.enabled     + platform.nats.tls.enabled   (audit → broker)
+audit:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  auditDb:
+    tls:
+      enabled: true
+  # THE BROKER HOP (audit AU6): `nats.tls.enabled` has no default (ADR-0845).
+  # Stated at the off posture the adopter sources give `gateway.nats.tls` and
+  # `iam.nats.tls`, because the broker in those sources serves plaintext
+  # (`platform.nats.tls.enabled: false`). The two ends move together.
+  nats:
+    tls:
+      enabled: false
+audit-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+
 # THE D35 SEEDER, which writes your organisation's project registry through
 # `project` as one Argo-synced Job (plans/the-d35-seeder.md). These two names are
 # the chart's defaults and the Secrets `platform` mints: `project-tls` verifies

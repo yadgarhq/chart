@@ -110,6 +110,12 @@ dependencies:
   - name: block-db
     version: 0.2.0
     repository: oci://ghcr.io/yadgarhq/charts
+  - name: audit
+    version: 0.1.1
+    repository: oci://ghcr.io/yadgarhq/charts
+  - name: audit-db
+    version: 0.1.2
+    repository: oci://ghcr.io/yadgarhq/charts
   # THE D35 SEEDER (plans/the-d35-seeder.md stage 6), A MODULE AND SO WITH NO
   # `condition`: a toggle would be a tenth `enabled` key for D80's all-off pass
   # to flip. ADR-0857's contract step LANDED IN seeder 0.2.0: `seeder.registry`
@@ -136,6 +142,6 @@ dependencies:
   # no path its `condition` names resolves. The key in `chart/values.yaml` is what
   # makes this line mean `false`, and it is not a restatement of a child default.
   - name: platform
-    version: 0.3.1
+    version: 0.3.2
     repository: oci://ghcr.io/yadgarhq/charts
     condition: platform.enabled
