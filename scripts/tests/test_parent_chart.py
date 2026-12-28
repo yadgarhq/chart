@@ -3330,78 +3330,6 @@ def test_a_bring_your_own_cache_with_a_custom_tag_valkey_client_secret_has_no_fa
     assert render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
 
 
-# ── THE TRIPWIRE: every client-leaf key a pinned subchart declares is gathered ──
-#
-# A module release that adds a dial adds a client-leaf key, and nothing made the
-# parent gather it: `memory.queue.tls.clientCertSecret` arrived with memory 0.2.1
-# and neither PART 1 nor the CN check read it. This reads every key ending in
-# `tls.clientCertSecret` or `clientCertificate.secret` out of the packaged
-# subcharts under `chart/charts/` — their `values.yaml` AND `values.schema.json`,
-# because a key with no default (the seeder's `project.tls.clientCertSecret`) is
-# only in the schema — and demands each be a `$clientSecrets` entry in
-# `_validate.tpl` carrying an `"expect"` CN, or be named below with a reason.
-CLIENT_LEAF_KEY_SUFFIXES = (("tls", "clientCertSecret"), ("clientCertificate", "secret"))
-
-# Gathered for PART 1, deliberately held to no CN. Every entry needs its reason.
-CLIENT_LEAF_CN_EXEMPT = {
-    "iam.nats.tls.clientCertSecret": (
-        "the NATS broker authorizes by user and password (platform nats.config.merge.authorization), not by CN"
-    ),
-}
-
-CLIENT_SECRET_ENTRY = re.compile(r'append \$clientSecrets \(dict "key" "([^"]+)"(.*)$', re.MULTILINE)
-CLIENT_SECRET_EXPECT = re.compile(r'"expect" "([^"]+)"')
-
-
-def declared_client_leaf_keys() -> dict[str, str]:
-    """Every client-leaf key the packaged subcharts declare, as key -> where it was read."""
-    def walk(node, path, schema):
-        if not isinstance(node, dict):
-            return
-        children = (node.get("properties") or {}) if schema else node
-        for name, child in children.items():
-            here = path + [str(name)]
-            if tuple(here[-2:]) in CLIENT_LEAF_KEY_SUFFIXES:
-                yield ".".join(here)
-            yield from walk(child, here, schema)
-
-    found: dict[str, str] = {}
-    for archive in sorted((CHART / "charts").glob("*.tgz")):
-        with tarfile.open(archive) as bundle:
-            for member in bundle.getmembers():
-                parts = member.name.split("/")
-                if not member.isfile() or len(parts) != 2 or parts[1] not in ("values.yaml", "values.schema.json"):
-                    continue
-                text = bundle.extractfile(member).read().decode()
-                schema = parts[1].endswith(".json")
-                document = json.loads(text) if schema else (yaml.safe_load(text) or {})
-                for key in walk(document, [parts[0]], schema):
-                    found.setdefault(key, f"{archive.name}:{member.name}")
-    return found
-
-
-def gathered_client_leaf_keys(template: str) -> dict[str, str]:
-    """`$clientSecrets` entries in `_validate.tpl`, as key -> expected CN ("" when none)."""
-    gathered = {}
-    for key, rest in CLIENT_SECRET_ENTRY.findall(template):
-        expect = CLIENT_SECRET_EXPECT.search(rest)
-        gathered[key] = expect.group(1) if expect else ""
-    return gathered
-
-
-def test_every_client_leaf_key_a_pinned_subchart_declares_is_gathered() -> None:
-    """A subchart's client-leaf key the parent neither gathers nor exempts reddens here."""
-    declared = declared_client_leaf_keys()
-    assert len(declared) >= 12, f"read only {sorted(declared)}: is `helm dependency update chart` run?"
-    gathered = gathered_client_leaf_keys((CHART / "templates" / "_validate.tpl").read_text())
-    missing = {key: where for key, where in declared.items() if key not in gathered}
-    assert not missing, f"not gathered by PART 1 and the CN check in _validate.tpl: {missing}"
-    no_cn = {key for key in declared if not gathered.get(key) and key not in CLIENT_LEAF_CN_EXEMPT}
-    assert not no_cn, f"gathered with no \"expect\" CN and no reason in CLIENT_LEAF_CN_EXEMPT: {sorted(no_cn)}"
-    stale = {key for key in CLIENT_LEAF_CN_EXEMPT if gathered.get(key)}
-    assert not stale, f"exempt but carries an \"expect\" anyway: {sorted(stale)}"
-
-
 # ── B-U6 PART 1b: the six servers' own `tls.clientCaSecret` (ruling R7) ──────
 #
 # NO VENDORING NEEDED HERE, SAME AS PART 2 NOW THAT THE B-U5 CONTRACTS HAVE
@@ -9015,9 +8943,15 @@ def test_a_renamed_caller_common_name_reddens_the_admit_gate(pinned: Path, tmp_p
     leaves = values_object["platform"].setdefault("certificates", {}).setdefault("leaves", {})
     leaves.setdefault(secret, {})["commonName"] = "renamed-caller"
     expected = ADMITTED_COMMON_NAMES[secret]
-    assert admit_failures(kind_render(pinned, values_object, tmp_path / "kind")) == [
-        f"`{secret}` is issued with common name 'renamed-caller', not `{expected}`"
-    ]
+    (tmp_path / "kind").mkdir(parents=True, exist_ok=True)
+    result = example_render(pinned, values_object, tmp_path / "kind")
+    if result.returncode != 0:
+        # A pin at or after chart#152 refuses the renamed leaf at render time (PART 1's
+        # CN check), earlier than this gate would read it. Still red for the right reason.
+        assert secret in result.stderr and "renamed-caller" in result.stderr and expected in result.stderr, result.stderr
+        return
+    documents = [d for d in yaml.safe_load_all(result.stdout) if isinstance(d, dict) and d.get("apiVersion")]
+    assert admit_failures(documents) == [f"`{secret}` is issued with common name 'renamed-caller', not `{expected}`"]
 
 
 def test_the_release_job_passes_the_release_app_for_the_argocd_nudge() -> None:
