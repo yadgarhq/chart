@@ -323,6 +323,18 @@ gateway:
     tls:
       enabled: true
       caSecret: block-tls
+  # THE DIAL TO `agent-prompt` (agent-prompt AP6, K-8's fixture step; ADR-1851
+  # step 1). gateway 0.23.12 (gateway#287) declares these keys with no chart
+  # default and renders nothing from them until `host` is set. `port` has no
+  # default either and is required once `host` is set. The schema closes the
+  # block: state no other key. `platform` mints the `agent-prompt-tls` leaf
+  # and `agent-prompt` serves TLS on it, so the dial is TLS too.
+  agentPrompt:
+    host: agent-prompt
+    port: 50052
+    tls:
+      enabled: true
+      caSecret: agent-prompt-tls
   # THE BROKER AND CACHE DIALS THIS GATEWAY MAKES, stated at the off posture
   # for the reason given above: `platform` declares these but renders
   # neither TLS hop yet.
@@ -514,6 +526,7 @@ memory-db:
 # together, as above:
 #
 #   gateway.block.tls.enabled              + block.tls.enabled            (gateway → block)
+#   gateway.agentPrompt.tls.enabled        + agent-prompt.tls.enabled     (gateway → agent-prompt)
 #   agent-prompt.agentPromptDb.tls.enabled + agent-prompt-db.tls.enabled  (agent-prompt → agent-prompt-db)
 #   block.blockDb.tls.enabled              + block-db.tls.enabled         (block → block-db)
 #   audit.auditDb.tls.enabled              + audit-db.tls.enabled         (audit → audit-db)

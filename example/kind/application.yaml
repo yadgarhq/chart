@@ -100,6 +100,18 @@ spec:
             tls:
               enabled: true
               caSecret: block-tls
+          # THE DIAL TO `agent-prompt` (agent-prompt AP6, K-8's fixture step; ADR-1851
+          # step 1). gateway 0.23.12 (gateway#287) declares these keys with no chart
+          # default and renders nothing from them until `host` is set. `port` has no
+          # default either and is required once `host` is set. The schema closes the
+          # block: state no other key. `platform` mints the `agent-prompt-tls` leaf
+          # and `agent-prompt` serves TLS on it, so the dial is TLS too.
+          agentPrompt:
+            host: agent-prompt
+            port: 50052
+            tls:
+              enabled: true
+              caSecret: agent-prompt-tls
           # THE BROKER AND CACHE DIALS (B-P2, K-8's "fixture" step). `platform`
           # declares these but renders neither hop yet, so `true` is refused.
           # See `../values.yaml` for the full comment.

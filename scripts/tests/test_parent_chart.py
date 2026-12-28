@@ -5786,6 +5786,16 @@ ADOPTER_ONLY_KEYS = {
     "gateway.block.host",
     "gateway.block.tls.enabled",
     "gateway.block.tls.caSecret",
+    # Agent-prompt AP6, K-8's "fixture" step (ADR-1851 step 1): `gateway`
+    # 0.23.12 (gateway#287) declares `agentPrompt.host`, `agentPrompt.port`,
+    # `agentPrompt.tls.enabled` and `agentPrompt.tls.caSecret` with no chart
+    # default, all four optional until a later gateway release (ADR-1851 step 3)
+    # makes them required. The parent's `values.yaml` must not write them
+    # (`AGENT_PROMPT_DIAL_KEYS` below).
+    "gateway.agentPrompt.host",
+    "gateway.agentPrompt.port",
+    "gateway.agentPrompt.tls.enabled",
+    "gateway.agentPrompt.tls.caSecret",
     # Background B1, K-8's "fixture" step (ADR-1851 step 2): `task-db` 0.12.5
     # (task-db#218) declares `retention.claimDays`, R-b with no default
     # (ADR-1841); task-db#217 makes it required. The parent's `values.yaml`
@@ -7473,6 +7483,18 @@ assert BLOCK_DIAL_KEYS == {
     "gateway.block.tls.caSecret",
 }, sorted(BLOCK_DIAL_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (agent-prompt AP6,
+# K-8's "fixture" step): the gateway's optional dial to `agent-prompt`, which
+# `gateway` 0.23.12 declares with no chart default. A SEPARATE constant for
+# `BLOCK_DIAL_KEYS`' reason.
+AGENT_PROMPT_DIAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("gateway.agentPrompt.")}
+assert AGENT_PROMPT_DIAL_KEYS == {
+    "gateway.agentPrompt.host",
+    "gateway.agentPrompt.port",
+    "gateway.agentPrompt.tls.enabled",
+    "gateway.agentPrompt.tls.caSecret",
+}, sorted(AGENT_PROMPT_DIAL_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background B1 and B2,
 # K-8's "fixture" step, ADR-1851): the D9 claim replay window that `task-db`
 # 0.12.5 and `project-db` 0.11.6 declare, and that B1 and B2 require with no
@@ -7494,7 +7516,7 @@ assert RETENTION_KEYS == {
 TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - RETENTION_KEYS
+} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS
 assert len(TWELVE_TLS_SWITCHES) == 28, sorted(TWELVE_TLS_SWITCHES)  # twelve, the tag pair's three (tag P6), the memory pair's four (memory P8) and nine for the agent-prompt, block and audit pairs (P7)
 
 
@@ -7559,6 +7581,35 @@ def test_the_block_dial_is_stated_in_every_adopter_source() -> None:
     for name, values in sources.items():
         assert set(value_at(values, "gateway.block")) == {"host", "tls"}, name
         assert set(value_at(values, "gateway.block.tls")) == {"enabled", "caSecret"}, name
+    stated = {name: {k: value_at(values, k) for k in want} for name, values in sources.items()}
+    assert stated == {name: want for name in sources}, stated
+
+
+def test_the_agent_prompt_dial_is_stated_in_every_adopter_source() -> None:
+    """Agent-prompt AP6, K-8's fixture (ADR-1851 step 1): `gateway.agentPrompt` is
+    stated in `example/values.yaml`, both parent examples and `chart/ci/values.yaml`
+    at the values the optional hop needs: `host: agent-prompt`, `port: 50052`,
+    `tls.enabled: true` and `tls.caSecret: agent-prompt-tls`. `platform` mints the
+    `agent-prompt-tls` leaf and `agent-prompt` serves TLS on it, so the dial and
+    the listener agree. `gateway` 0.23.12 requires `port` once `host` is set and
+    gives it no default, and its schema closes the block, so no key beyond these
+    four is stated.
+    """
+    sources = {
+        "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
+        "chart/ci/values.yaml": yaml.safe_load(EXPLICIT_TLS.read_text()),
+    }
+    for name, document in parent_examples().items():
+        sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
+    want = {
+        "gateway.agentPrompt.host": "agent-prompt",
+        "gateway.agentPrompt.port": 50052,
+        "gateway.agentPrompt.tls.enabled": True,
+        "gateway.agentPrompt.tls.caSecret": "agent-prompt-tls",
+    }
+    for name, values in sources.items():
+        assert set(value_at(values, "gateway.agentPrompt")) == {"host", "port", "tls"}, name
+        assert set(value_at(values, "gateway.agentPrompt.tls")) == {"enabled", "caSecret"}, name
     stated = {name: {k: value_at(values, k) for k in want} for name, values in sources.items()}
     assert stated == {name: want for name in sources}, stated
 
