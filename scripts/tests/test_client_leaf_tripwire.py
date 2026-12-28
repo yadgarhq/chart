@@ -61,6 +61,27 @@ def test_a_key_that_is_not_a_leaf_name_is_not_declared(name: str) -> None:
     assert tripwire.declared_from_documents("m", {"tls": {name: ""}}, {}) == []
 
 
+@pytest.mark.parametrize("module", ["clientCache", "clientCa"])
+def test_a_leaf_below_a_segment_that_merely_starts_like_the_ca_key_is_declared(module: str) -> None:
+    """The CA exclusion matches the LAST segment only, anchored: `memory.clientCache.tls.clientCertSecret`
+    and `memory.clientCa.tls.clientCertSecret` are leaves."""
+    assert tripwire.declared_from_documents("memory", {module: {"tls": {"clientCertSecret": ""}}}, {})
+
+
+@pytest.mark.parametrize("name", ["clientCache", "clientCaches"])
+def test_a_last_segment_that_merely_starts_like_the_ca_key_is_declared(name: str) -> None:
+    assert tripwire.declared_from_documents("memory", {"tls": {name + "Secret": ""}}, {})
+
+
+def test_a_leaf_with_client_in_an_ancestor_segment_is_declared() -> None:
+    """`x.client.tls.secretName`: `client` sits two levels above the last segment."""
+    assert tripwire.declared_from_documents("x", {"client": {"tls": {"secretName": ""}}}, {})
+
+
+def test_a_client_ca_ancestor_does_not_make_its_secret_a_leaf() -> None:
+    assert tripwire.declared_from_documents("x", {"clientCa": {"tls": {"secretName": ""}}}, {}) == []
+
+
 # ── gap 2: the schema walk reads only `properties` ────────────────────────────
 LEAF = {"tls": {"type": "object", "properties": {"clientCertSecret": {"type": "string"}}}}
 SCHEMAS = {
@@ -86,6 +107,37 @@ def test_a_leaf_key_behind_a_schema_combinator_is_declared(schema: dict) -> None
 def test_a_recursive_schema_reference_terminates() -> None:
     schema = {"$defs": {"n": {"properties": {"c": {"$ref": "#/$defs/n"}, **LEAF}}}, "properties": {"r": {"$ref": "#/$defs/n"}}}
     assert tripwire.declared_from_documents("m", {}, schema)
+
+
+# ── helper mutations that survived the first review ───────────────────────────
+def test_a_nested_tgz_sub_subchart_alias_comes_from_its_parents_chart_yaml() -> None:
+    inner = archive({"inner/values.yaml": VALUES_WITH_LEAF})
+    outer_chart = yaml.safe_dump({"dependencies": [{"name": "inner", "alias": "renamed"}]})
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
+        for name, raw in (
+            ("outer/Chart.yaml", outer_chart.encode()),
+            ("outer/values.yaml", b"{}"),
+            ("outer/charts/inner-1.0.0.tgz", inner),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(raw)
+            bundle.addfile(info, io.BytesIO(raw))
+    assert list(tripwire.collect_from_archive(buffer.getvalue())) == ["outer.renamed.tls.clientCertSecret"]
+
+
+def test_an_exempt_key_that_carries_an_expect_cn_reddens_the_tripwire(monkeypatch: pytest.MonkeyPatch) -> None:
+    key = "a.tls.clientCertSecret"
+    monkeypatch.setitem(tripwire.CLIENT_LEAF_CN_EXEMPT, key, "reason")
+    failures = tripwire.tripwire_failures([key], tripwire.gathered_entries(leaf_entry(key, expect="x-caller")))
+    assert any("exempt but carries" in failure for failure in failures), failures
+
+
+def test_a_gathered_key_with_no_expect_cn_and_no_exemption_reddens_the_tripwire() -> None:
+    key = "a.tls.clientCertSecret"
+    template = f'{{{{- $clientSecrets = append $clientSecrets (dict "key" "{key}" "name" $n "runs" true "gate" "") -}}}}'
+    failures = tripwire.tripwire_failures([key], tripwire.gathered_entries(template))
+    assert any('no "expect" CN' in failure for failure in failures), failures
 
 
 # ── gap 3: the values walk does not descend lists ─────────────────────────────

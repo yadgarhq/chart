@@ -22,16 +22,21 @@ import tarfile
 import yaml
 
 # A key names a client leaf when its last segment mentions a certificate or a
-# secret and that segment or its parent mentions `client`. That covers
+# secret and that segment or an ancestor below the module prefix mentions `client`. That covers
 # `tls.clientCertSecret`, `clientCertificate.secret`, `x.mtls.clientCertSecret`,
 # `tls.client.certSecret`, `tls.clientSecret`, `clientCertificate.secretName`
 # and `tls.clientCertSecretName`.
 #
+# A segment naming the server's own client-CA bundle (`clientCa`, `clientCaSecret`,
+# `clientCaSecretKey`), not a leaf the module presents. Case-sensitive and anchored,
+# so `clientCache` and `clientCaches` are NOT it. It excludes a key whose LAST segment
+# is one, and an ancestor of that name never counts as the `client` marker.
+CLIENT_CA_SEGMENT = re.compile(r"^clientCa(?![a-z])")
+
 # NOT A LEAF, by the whole dotted path (fnmatch, case-insensitive; `*` spans
 # dots). Every entry needs its reason: the loose match is only safe while each
 # exclusion is explained.
 NOT_A_LEAF = {
-    "*.clientca*": "the server's own client-CA bundle (`tls.clientCaSecret`, `clientCaSecretKey`), not a leaf the module presents",
     "*secretkey": "the data key INSIDE a Secret (`clientCertSecretKey`, `clientKeySecretKey`), not the Secret's name",
     "gateway.clientcertificate": "the object that holds the leaf; its `secret` is the key and is matched on its own",
     "platform.cert-manager.webhook.apiserverclientcertsubjects": "an upstream cert-manager webhook subject list, not a module dial",
@@ -56,11 +61,15 @@ CLIENT_LEAF_RUNS = {
 
 def is_client_leaf_key(path: list[str]) -> bool:
     last = path[-1].lower()
-    parent = path[-2].lower() if len(path) > 1 else ""
     dotted = ".".join(path).lower()
+    if CLIENT_CA_SEGMENT.match(path[-1]):
+        return False
     if any(fnmatch.fnmatchcase(dotted, pattern) for pattern in NOT_A_LEAF):
         return False
-    return ("cert" in last or "secret" in last) and ("client" in last or "client" in parent)
+    # `client` may sit in the last segment or in any ancestor below the module prefix
+    # (`x.client.tls.secretName`). The module prefix, `path[0]`, is not searched.
+    ancestors = [seg.lower() for seg in path[1:-1] if not CLIENT_CA_SEGMENT.match(seg)]
+    return ("cert" in last or "secret" in last) and ("client" in last or any("client" in seg for seg in ancestors))
 
 
 # ── reading a values document and a schema document ──────────────────────────

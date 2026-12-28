@@ -8939,19 +8939,32 @@ def test_a_renamed_caller_common_name_reddens_the_admit_gate(pinned: Path, tmp_p
     `project-caller`) then no longer matches the leaf, and the gate reads the RENDERED
     Certificate, not a literal, so it must name that secret.
     """
+    documents = kind_render(pinned, kind_values(), tmp_path / "kind")
+    issued = [d for d in certificates(documents) if d["spec"].get("secretName") == secret]
+    assert len(issued) == 1, f"expected one Certificate for `{secret}`, found {len(issued)}"
+    issued[0]["spec"]["commonName"] = "renamed-caller"
+    expected = ADMITTED_COMMON_NAMES[secret]
+    assert admit_failures(documents) == [f"`{secret}` is issued with common name 'renamed-caller', not `{expected}`"]
+
+
+@pytest.mark.parametrize("secret", list(ADMITTED_COMMON_NAMES), ids=list(ADMITTED_COMMON_NAMES))
+def test_a_renamed_caller_common_name_is_refused_at_render_by_the_pinned_parent(
+    pinned: Path, tmp_path: Path, secret: str
+) -> None:
+    """A pin at or after chart#152 refuses the renamed leaf at render time (PART 1's CN
+    check), earlier than the admit gate reads the rendered Certificate. This holds the
+    refusal on its own, so a pin that stops refusing goes red here and not silently.
+    """
     values_object = kind_values()
     leaves = values_object["platform"].setdefault("certificates", {}).setdefault("leaves", {})
     leaves.setdefault(secret, {})["commonName"] = "renamed-caller"
-    expected = ADMITTED_COMMON_NAMES[secret]
     (tmp_path / "kind").mkdir(parents=True, exist_ok=True)
     result = example_render(pinned, values_object, tmp_path / "kind")
-    if result.returncode != 0:
-        # A pin at or after chart#152 refuses the renamed leaf at render time (PART 1's
-        # CN check), earlier than this gate would read it. Still red for the right reason.
-        assert secret in result.stderr and "renamed-caller" in result.stderr and expected in result.stderr, result.stderr
-        return
-    documents = [d for d in yaml.safe_load_all(result.stdout) if isinstance(d, dict) and d.get("apiVersion")]
-    assert admit_failures(documents) == [f"`{secret}` is issued with common name 'renamed-caller', not `{expected}`"]
+    expected = ADMITTED_COMMON_NAMES[secret]
+    assert result.returncode != 0, result.stdout
+    assert "refuses to render" in result.stderr, result.stderr
+    assert f'"{secret}"' in result.stderr and '"renamed-caller"' in result.stderr, result.stderr
+    assert f'not "{expected}"' in result.stderr, result.stderr
 
 
 def test_the_release_job_passes_the_release_app_for_the_argocd_nudge() -> None:
