@@ -318,6 +318,68 @@ spec:
             clientAuth: "required"
             clientCaSecret: memory-db-tls
             clientCaSecretKey: ca.crt
+        agent-prompt:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            # Its caller presents `gateway-client-tls` (the gateway's `clientCertificate`).
+            clientAuth: "required"
+            clientCaSecret: agent-prompt-tls
+            clientCaSecretKey: ca.crt
+          agentPromptDb:
+            tls:
+              enabled: true
+              clientCertSecret: agent-prompt-client-tls
+        agent-prompt-db:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: agent-prompt-db-tls
+            clientCaSecretKey: ca.crt
+        block:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            # Its caller presents `gateway-client-tls` (the gateway's `clientCertificate`).
+            clientAuth: "required"
+            clientCaSecret: block-tls
+            clientCaSecretKey: ca.crt
+          blockDb:
+            tls:
+              enabled: true
+              clientCertSecret: block-client-tls
+        block-db:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: block-db-tls
+            clientCaSecretKey: ca.crt
+          retention:
+            tombstoneDays: 30
+            claimDays: 30
+        audit:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: audit-tls
+            clientCaSecretKey: ca.crt
+          auditDb:
+            tls:
+              enabled: true
+              clientCertSecret: audit-client-tls
+          nats:
+            tls:
+              enabled: false
+        audit-db:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: audit-db-tls
+            clientCaSecretKey: ca.crt
         # THE SEEDER'S REGISTRY: replace the placeholder `acme` declaration with
         # your own organisation's roots and projects. See `values.yaml` beside
         # this file for the rules. Replace before the first sync. If the
