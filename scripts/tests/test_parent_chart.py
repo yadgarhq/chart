@@ -7498,46 +7498,46 @@ def test_every_parent_example_renders_once_a_module_requires_tls_enabled(tmp_pat
 
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL — the same reason
-# `TWELVE_TLS_SWITCHES` below is derived rather than copied (B-P2, K-8
-# "fixture" step). A LITERAL here drifts silently the day a ninth NATS/valkey
+# `TLS_SWITCHES` below is derived rather than copied (B-P2, K-8
+# "fixture" step). A LITERAL here drifts silently the day another NATS/valkey
 # key joins `ADOPTER_ONLY_KEYS` without joining this set too (or the reverse):
 # the filter and the length assert below are what catch that, where a literal
 # would just go quietly wrong. A SEPARATE constant rather than a widened
-# `TWELVE_TLS_SWITCHES`: "twelve" names ruling 11's settled count, and folding
-# these eight in would make that name wrong rather than bigger. Defined BEFORE
-# `TWELVE_TLS_SWITCHES` so that set can subtract it out, the same way it
+# `TLS_SWITCHES`: ruling 11 settles twelve switches, and folding these keys
+# into that set would blur which keys the ruling counts. Defined BEFORE
+# `TLS_SWITCHES` so that set can subtract it out, the same way it
 # already subtracts the two edge-issuer keys.
-EIGHT_NATS_VALKEY_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".nats.tls." in key or ".valkey.tls." in key}
-assert len(EIGHT_NATS_VALKEY_TLS_KEYS) == 9, sorted(EIGHT_NATS_VALKEY_TLS_KEYS)  # eight, and `audit.nats.tls.enabled` (audit P7)
+NATS_VALKEY_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".nats.tls." in key or ".valkey.tls." in key}
+assert len(NATS_VALKEY_TLS_KEYS) == 9, sorted(NATS_VALKEY_TLS_KEYS)  # the eight of B-P2, and `audit.nats.tls.enabled` (audit P7)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (B-P1, K-8's "fixture"
 # step for `tls.clientAuth`, ledger 925) — the same reason the two sets above
 # and below are derived rather than copied: a literal here drifts silently the
-# day a seventh `clientAuth` key joins `ADOPTER_ONLY_KEYS` without joining
-# this set too. SUBTRACTING `EIGHT_NATS_VALKEY_TLS_KEYS` rather than matching
+# day another `clientAuth` key joins `ADOPTER_ONLY_KEYS` without joining
+# this set too. SUBTRACTING `NATS_VALKEY_TLS_KEYS` rather than matching
 # on module name: that set already owns `platform.nats.tls.clientAuth` and
 # `platform.valkey.tls.clientAuth`, which also end in `.tls.clientAuth` but
 # are not one of the six gRPC servers' own listener keys. Defined BEFORE
-# `TWELVE_TLS_SWITCHES` so that set can subtract it out too, the same way it
-# already subtracts the two edge-issuer keys and the eight NATS/valkey keys.
-SIX_TLS_CLIENT_AUTH_KEYS = {
+# `TLS_SWITCHES` so that set can subtract it out too, the same way it
+# already subtracts the two edge-issuer keys and the NATS/valkey keys.
+TLS_CLIENT_AUTH_KEYS = {
     key for key in ADOPTER_ONLY_KEYS if key.endswith(".tls.clientAuth")
-} - EIGHT_NATS_VALKEY_TLS_KEYS
-assert len(SIX_TLS_CLIENT_AUTH_KEYS) == 16, sorted(SIX_TLS_CLIENT_AUTH_KEYS)  # six, the tag pair's two (tag P6), the memory pair's two (memory P8) and the agent-prompt, block and audit pairs' six (P7)
+} - NATS_VALKEY_TLS_KEYS
+assert len(TLS_CLIENT_AUTH_KEYS) == 16, sorted(TLS_CLIENT_AUTH_KEYS)  # the six gRPC servers' own, the tag pair's two (tag P6), the memory pair's two (memory P8) and the agent-prompt, block and audit pairs' six (P7)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (ADR-0857's fixture
 # step for the seeder): the five `seeder.registry` leaves (three until team
 # access stage 9b item 6 added `teams` and `allowMassRevoke`). Defined BEFORE
-# `TWELVE_TLS_SWITCHES` so that set can subtract them out. Without the
-# subtraction the five join the "twelve" (seventeen), and the twelve-switch
-# gate below then demands `seeder.registry.roots` in every source as if it were
+# `TLS_SWITCHES` so that set can subtract them out. Without the
+# subtraction the five join `TLS_SWITCHES` (seventeen at the time), and the
+# switch-agreement gate below then demands `seeder.registry.roots` in every source as if it were
 # a TLS switch: the leak ledger 1592 names.
 SEEDER_REGISTRY_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("seeder.registry.")}
 assert len(SEEDER_REGISTRY_KEYS) == 5, sorted(SEEDER_REGISTRY_KEYS)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (ledger 1616): the six
 # servers' verifying authority and the four callers' client leaves. Subtracted
-# from `TWELVE_TLS_SWITCHES` for the reason `SEEDER_REGISTRY_KEYS` is.
+# from `TLS_SWITCHES` for the reason `SEEDER_REGISTRY_KEYS` is.
 MTLS_POSTURE_KEYS = {
     key
     for key in ADOPTER_ONLY_KEYS
@@ -7548,7 +7548,7 @@ assert len(MTLS_POSTURE_KEYS) == 42, sorted(MTLS_POSTURE_KEYS)  # sixteen, the t
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (tag S8, K-8's
 # "fixture" step): `gateway.tag.tls.enabled`, which `gateway` 0.17.1 declares
 # and the tag S8 contract makes required. A SEPARATE constant for the reason
-# `EIGHT_NATS_VALKEY_TLS_KEYS` is: "twelve" names ruling 11's settled count.
+# `NATS_VALKEY_TLS_KEYS` is: ruling 11 settles twelve switches, and `TLS_SWITCHES` holds more.
 TAG_TLS_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("gateway.tag.tls.")}
 assert TAG_TLS_KEYS == {"gateway.tag.tls.enabled"}, sorted(TAG_TLS_KEYS)
 
@@ -7600,15 +7600,15 @@ assert RETENTION_KEYS == {
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
 # exception list `default_disagreements` walks past (the two edge-issuer keys,
-# the eight NATS/valkey keys above, the six `clientAuth` keys above, the five
-# seeder registry keys above, plus these twelve), and copying the twelve out
+# the NATS/valkey keys above, the `clientAuth` keys above, the five seeder
+# registry keys above, plus these switches), and copying the switches out
 # by hand would be a second place for the list to drift from the one
 # `ADOPTER_ONLY_KEYS` already names.
-TWELVE_TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
+TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - EIGHT_NATS_VALKEY_TLS_KEYS - SIX_TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS
-assert len(TWELVE_TLS_SWITCHES) == 28, sorted(TWELVE_TLS_SWITCHES)  # twelve, the tag pair's three (tag P6), the memory pair's four (memory P8) and nine for the agent-prompt, block and audit pairs (P7)
+} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS
+assert len(TLS_SWITCHES) == 28, sorted(TLS_SWITCHES)  # ruling 11's twelve, the tag pair's three (tag P6), the memory pair's four (memory P8) and nine for the agent-prompt, block and audit pairs (P7)
 
 
 def test_the_tag_tls_switch_is_true_in_every_adopter_source() -> None:
@@ -7705,13 +7705,26 @@ def test_the_agent_prompt_dial_is_stated_in_every_adopter_source() -> None:
     assert stated == {name: want for name in sources}, stated
 
 
-def twelve_switches_of(values: dict) -> dict[str, object]:
-    """Every one of the twelve switches `values` states, by path, with its value. PURE."""
-    return {path: value_at(values, path) for path in TWELVE_TLS_SWITCHES if value_at(values, path) is not _ABSENT}
+def test_the_tls_key_sets_keep_their_pinned_sizes() -> None:
+    """The three TLS key sets carry no size in their names, so the size lives here.
+
+    A literal count per set: a subtraction dropped from, or a key lost out of,
+    `TLS_SWITCHES`, `NATS_VALKEY_TLS_KEYS` or `TLS_CLIENT_AUTH_KEYS` changes its
+    length and reddens this test. The module-level asserts beside each
+    definition say what each count is made of.
+    """
+    assert len(NATS_VALKEY_TLS_KEYS) == 9, sorted(NATS_VALKEY_TLS_KEYS)
+    assert len(TLS_CLIENT_AUTH_KEYS) == 16, sorted(TLS_CLIENT_AUTH_KEYS)
+    assert len(TLS_SWITCHES) == 28, sorted(TLS_SWITCHES)
 
 
-def test_the_twelve_tls_switches_agree_across_every_adopter_source() -> None:
-    """ruling 11 / ADR-0845: the same twelve switches, at the same value, wherever an
+def tls_switches_of(values: dict) -> dict[str, object]:
+    """Every one of the TLS switches `values` states, by path, with its value. PURE."""
+    return {path: value_at(values, path) for path in TLS_SWITCHES if value_at(values, path) is not _ABSENT}
+
+
+def test_the_tls_switches_agree_across_every_adopter_source() -> None:
+    """ruling 11 / ADR-0845: the same TLS switches, at the same value, wherever an
     adopter reads them from — `example/values.yaml`, both parent examples'
     `valuesObject`, and `chart/ci/values.yaml` (K-8's fixture). A file that drops
     one, or states it differently from the rest, is the gap `example/application.yaml`
@@ -7723,26 +7736,26 @@ def test_the_twelve_tls_switches_agree_across_every_adopter_source() -> None:
     }
     for name, document in parent_examples().items():
         sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
-    stated = {name: twelve_switches_of(values) for name, values in sources.items()}
-    missing = {name: sorted(TWELVE_TLS_SWITCHES - switches.keys()) for name, switches in stated.items()}
+    stated = {name: tls_switches_of(values) for name, values in sources.items()}
+    missing = {name: sorted(TLS_SWITCHES - switches.keys()) for name, switches in stated.items()}
     assert missing == {name: [] for name in sources}, missing
     # NO EXCEPTION FOR `iam` OR `iam-db` (K1, ledger 1629, ADR-0975): the pins
     # carry iam 0.13.0 and iam-db 0.11.0, so `chart/ci/values.yaml` states both
-    # listeners at TLS on again, and all twelve switches agree in every source.
+    # listeners at TLS on again, and all the switches agree in every source.
     assert len({frozenset(switches.items()) for switches in stated.values()}) == 1, stated
 
 
 def nats_valkey_tls_keys_of(values: dict) -> dict[str, object]:
-    """Every one of the eight NATS/valkey TLS keys `values` states, by path, with its value. PURE."""
-    return {path: value_at(values, path) for path in EIGHT_NATS_VALKEY_TLS_KEYS if value_at(values, path) is not _ABSENT}
+    """Every one of the NATS/valkey TLS keys `values` states, by path, with its value. PURE."""
+    return {path: value_at(values, path) for path in NATS_VALKEY_TLS_KEYS if value_at(values, path) is not _ABSENT}
 
 
 def test_the_nats_and_valkey_tls_keys_agree_across_every_adopter_source() -> None:
-    """B-P2, K-8's "fixture" step (ADR-0857): the same eight NATS and valkey TLS
+    """B-P2, K-8's "fixture" step (ADR-0857): the same NATS and valkey TLS
     keys are PRESENT, and agree on the same value, wherever an adopter reads
     them from — `example/values.yaml`, both parent examples' `valuesObject`,
     and `chart/ci/values.yaml`. The twin of
-    `test_the_twelve_tls_switches_agree_across_every_adopter_source`, for the
+    `test_the_tls_switches_agree_across_every_adopter_source`, for the
     keys first declared in `platform` 0.1.36, `gateway` 0.10.1 and `iam` 0.9.1,
     after that gate was written.
 
@@ -7763,24 +7776,24 @@ def test_the_nats_and_valkey_tls_keys_agree_across_every_adopter_source() -> Non
     for name, document in parent_examples().items():
         sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
     stated = {name: nats_valkey_tls_keys_of(values) for name, values in sources.items()}
-    missing = {name: sorted(EIGHT_NATS_VALKEY_TLS_KEYS - switches.keys()) for name, switches in stated.items()}
+    missing = {name: sorted(NATS_VALKEY_TLS_KEYS - switches.keys()) for name, switches in stated.items()}
     assert missing == {name: [] for name in sources}, missing
     assert len({frozenset(switches.items()) for switches in stated.values()}) == 1, stated
 
 
-def six_tls_client_auth_keys_of(values: dict) -> dict[str, object]:
-    """Every one of the six `tls.clientAuth` keys `values` states, by path, with its value. PURE."""
-    return {path: value_at(values, path) for path in SIX_TLS_CLIENT_AUTH_KEYS if value_at(values, path) is not _ABSENT}
+def tls_client_auth_keys_of(values: dict) -> dict[str, object]:
+    """Every one of the `tls.clientAuth` keys `values` states, by path, with its value. PURE."""
+    return {path: value_at(values, path) for path in TLS_CLIENT_AUTH_KEYS if value_at(values, path) is not _ABSENT}
 
 
-def test_the_six_tls_client_auth_keys_agree_across_every_adopter_source() -> None:
-    """B-P1, K-8's "fixture" step for `tls.clientAuth` (ledger 925): the same six
+def test_the_tls_client_auth_keys_agree_across_every_adopter_source() -> None:
+    """B-P1, K-8's "fixture" step for `tls.clientAuth` (ledger 925): the same
     `tls.clientAuth` keys — one per gRPC server (iam, iam-db, task, task-db,
-    project, project-db) — are PRESENT in all four adopter sources, and agree on
+    project, project-db, then each later pair) — are PRESENT in all four adopter sources, and agree on
     `"required"` across the three examples (`example/values.yaml` and both
     parent examples' `valuesObject`), while `chart/ci/values.yaml` holds
     `CI_EXPECTED_CLIENT_AUTH` (`CI_ONLY_POSTURE_REASON`, ledger 1616, K1). The twin of
-    `test_the_twelve_tls_switches_agree_across_every_adopter_source`, for the
+    `test_the_tls_switches_agree_across_every_adopter_source`, for the
     key first declared in `iam` 0.9.2 / `iam-db` 0.9.0 / `task` 0.6.1 /
     `task-db` 0.8.1 / `project` 0.2.1 / `project-db` 0.5.1 (the B-U5E expand).
 
@@ -7797,8 +7810,8 @@ def test_the_six_tls_client_auth_keys_agree_across_every_adopter_source() -> Non
     }
     for name, document in parent_examples().items():
         sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
-    stated = {name: six_tls_client_auth_keys_of(values) for name, values in sources.items()}
-    missing = {name: sorted(SIX_TLS_CLIENT_AUTH_KEYS - switches.keys()) for name, switches in stated.items()}
+    stated = {name: tls_client_auth_keys_of(values) for name, values in sources.items()}
+    missing = {name: sorted(TLS_CLIENT_AUTH_KEYS - switches.keys()) for name, switches in stated.items()}
     assert missing == {name: [] for name in sources}, missing
     not_quoted_strings = {
         name: sorted(path for path, value in switches.items() if not isinstance(value, str))
@@ -7806,7 +7819,7 @@ def test_the_six_tls_client_auth_keys_agree_across_every_adopter_source() -> Non
     }
     assert not_quoted_strings == {name: [] for name in sources}, not_quoted_strings
     # LEDGER 1616 SPLITS THE AGREEMENT IN TWO, AND THE SPLIT IS FORCED. The
-    # examples hold all six at `"required"`; `chart/ci/values.yaml` holds the four
+    # examples hold every key at `"required"`; `chart/ci/values.yaml` holds the four
     # servers that still refuse a verifying `clientAuth` over a cleartext listener
     # at `"off"` (`CI_ONLY_POSTURE_REASON`), and `iam` and `iam-db` at `"required"`,
     # because from K1 they refuse `"off"` and ignore the mode with TLS off.
@@ -7858,7 +7871,7 @@ CI_EXPECTED_CLIENT_AUTH = {
     "audit.tls.clientAuth": "off",
     "audit-db.tls.clientAuth": "off",
 }
-assert CI_EXPECTED_CLIENT_AUTH.keys() == SIX_TLS_CLIENT_AUTH_KEYS, sorted(CI_EXPECTED_CLIENT_AUTH)
+assert CI_EXPECTED_CLIENT_AUTH.keys() == TLS_CLIENT_AUTH_KEYS, sorted(CI_EXPECTED_CLIENT_AUTH)
 
 # THE `MTLS_POSTURE_KEYS` `chart/ci/values.yaml` MUST STATE, at the example's
 # value: the two K1 servers' authority, and their one caller's client leaf each.
@@ -7921,7 +7934,7 @@ def test_the_example_posture_in_the_ci_values_reddens_the_d80_gate() -> None:
     The four non-K1 servers go `"required"` and their ten posture keys appear."""
     values = copied(yaml.safe_load(EXPLICIT_TLS.read_text()))
     example = yaml.safe_load(ADOPTER_VALUES.read_text())
-    for path in sorted(SIX_TLS_CLIENT_AUTH_KEYS | MTLS_POSTURE_KEYS):
+    for path in sorted(TLS_CLIENT_AUTH_KEYS | MTLS_POSTURE_KEYS):
         set_at(values, path, value_at(example, path))
     failures = ci_posture_failures(values)
     off_servers = [path for path, mode in CI_EXPECTED_CLIENT_AUTH.items() if mode == "off"]
@@ -7975,7 +7988,7 @@ def test_every_adopter_source_states_every_grpc_server_at_required() -> None:
     """
     sources = posture_sources()
     not_required = {
-        name: sorted(path for path in SIX_TLS_CLIENT_AUTH_KEYS if value_at(values, path) != "required")
+        name: sorted(path for path in TLS_CLIENT_AUTH_KEYS if value_at(values, path) != "required")
         for name, values in sources.items()
     }
     assert not_required == {name: [] for name in sources}, not_required
