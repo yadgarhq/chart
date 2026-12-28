@@ -172,6 +172,14 @@ ADAPTERS: dict[str, Module] = {
                     # block B6 (gateway#281, gateway 0.23.0): the gateway's block
                     # dial; P7 swapped the BLOCK_NOT_YET exclusion for this row.
                     grpc("BLOCK", "gateway.block.host, gateway.block.port, gateway.block.tls.enabled"),
+                    # agent-prompt AP6 (gateway#287, gateway 0.23.12): the gateway's
+                    # agent-prompt dial, optional under ADR-1851 step 1 and rendered
+                    # only once `gateway.agentPrompt.host` is stated, as the parent
+                    # fixtures state it.
+                    grpc(
+                        "AGENT_PROMPT",
+                        "gateway.agentPrompt.host, gateway.agentPrompt.port, gateway.agentPrompt.tls.enabled",
+                    ),
                     Dial("url", ("NATS_URL",), "flag:NATS_TLS_ENABLED", "gateway.nats.url, gateway.nats.tls.enabled"),
                     # A TLS DIAL GOES TO 6380, NOT TO THE ADDRESS'S PORT:
                     # gateway `src/limit/valkey.rs` `const TLS_PORT: u16 = 6380`
@@ -437,6 +445,7 @@ EDGES_AT_HEAD = frozenset(
         "gateway→project:50052",
         "gateway→memory:50052",
         "gateway→block:50052",
+        "gateway→agent-prompt:50052",
         "gateway→nats:4222",
         "gateway→valkey:6379",
         "iam→iam-db:50051",
