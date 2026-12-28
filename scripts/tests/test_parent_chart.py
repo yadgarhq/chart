@@ -3136,6 +3136,151 @@ def test_a_bring_your_own_broker_with_a_custom_iam_nats_client_secret_has_no_fal
     assert documents
 
 
+# ── yaadgaar #1304: a named client leaf must carry the common name its server admits ──
+#
+# PART 1 above proves a client Secret NAME is a key of `platform.certificates.leaves`.
+# It said nothing about WHICH leaf: `audit.auditDb.tls.clientCertSecret: iam-client-tls`
+# names a real leaf, rendered exit 0, and `audit-db` v0.1.3 then refused every call
+# PERMISSION_DENIED, because its caller gate (`src/service.rs` `CALLER`) admits only the
+# common name `audit-caller` and every leaf verifies against the same internal CA.
+#
+# THE COMMON NAME IS READ FROM THE LEAF MAP, NOT GUESSED FROM THE SECRET NAME.
+# `platform`'s `certificates.yaml` writes `commonName: $leaf.commonName` verbatim, so
+# `platform.certificates.leaves.<name>.commonName` is the CN cert-manager mints, an
+# adopter's override included. The two cases after the table prove that: an
+# overridden CN on the RIGHT name refuses, and a leaf under ANOTHER name with the
+# right CN renders.
+#
+# EACH ROW: (key, overlay, the other module's leaf, the CN that leaf carries, the CN
+# the key must carry). The first two rows are the two the task names.
+CLIENT_LEAF_WRONG_CN_CASES = [
+    pytest.param(
+        "audit.auditDb.tls.clientCertSecret",
+        "audit:\n  auditDb:\n    tls:\n      clientCertSecret: iam-client-tls\n",
+        "iam-client-tls", "iam-caller", "audit-caller",
+        id="audit-db-refuses-iams-leaf",
+    ),
+    pytest.param(
+        "block.blockDb.tls.clientCertSecret",
+        "block:\n  blockDb:\n    tls:\n      clientCertSecret: task-client-tls\n",
+        "task-client-tls", "task-caller", "block-caller",
+        id="block-db-refuses-tasks-leaf",
+    ),
+    pytest.param(
+        "gateway.clientCertificate.secret",
+        "gateway:\n  clientCertificate:\n    secret: iam-client-tls\n",
+        "iam-client-tls", "iam-caller", "gateway-caller",
+        id="gateway",
+    ),
+    pytest.param(
+        "iam.iamDb.tls.clientCertSecret",
+        "iam:\n  iamDb:\n    tls:\n      clientCertSecret: gateway-client-tls\n",
+        "gateway-client-tls", "gateway-caller", "iam-caller",
+        id="iam-db",
+    ),
+    pytest.param(
+        "project.projectDb.tls.clientCertSecret",
+        "project:\n  projectDb:\n    tls:\n      clientCertSecret: seeder-client-tls\n",
+        "seeder-client-tls", "seeder-caller", "project-caller",
+        id="project-db",
+    ),
+    pytest.param(
+        "memory.memoryDb.tls.clientCertSecret",
+        "memory:\n  memoryDb:\n    tls:\n      clientCertSecret: tag-client-tls\n",
+        "tag-client-tls", "tag-caller", "memory-caller",
+        id="memory-db",
+    ),
+    pytest.param(
+        "seeder.project.tls.clientCertSecret",
+        "seeder:\n  project:\n    tls:\n      clientCertSecret: project-client-tls\n",
+        "project-client-tls", "project-caller", "seeder-caller",
+        id="seeder-to-project",
+    ),
+    pytest.param(
+        "task.taskDb.tls.clientCertSecret",
+        "task:\n  taskDb:\n    tls:\n      clientCertSecret: block-client-tls\n",
+        "block-client-tls", "block-caller", "task-caller",
+        id="task-db",
+    ),
+    pytest.param(
+        "tag.tagDb.tls.clientCertSecret",
+        "tag:\n  tagDb:\n    tls:\n      clientCertSecret: memory-client-tls\n",
+        "memory-client-tls", "memory-caller", "tag-caller",
+        id="tag-db",
+    ),
+    pytest.param(
+        "memory.tag.tls.clientCertSecret",
+        "memory:\n  tag:\n    tls:\n      clientCertSecret: tag-client-tls\n",
+        "tag-client-tls", "tag-caller", "memory-caller",
+        id="memory-to-tag",
+    ),
+    pytest.param(
+        "agent-prompt.agentPromptDb.tls.clientCertSecret",
+        "agent-prompt:\n  agentPromptDb:\n    tls:\n      clientCertSecret: block-client-tls\n",
+        "block-client-tls", "block-caller", "agent-prompt-caller",
+        id="agent-prompt-db",
+    ),
+]
+
+
+@pytest.mark.parametrize(("key", "overlay_body", "secret", "carried", "admitted"), CLIENT_LEAF_WRONG_CN_CASES)
+def test_a_client_leaf_whose_common_name_the_server_does_not_admit_refuses(
+    tmp_path: Path, key: str, overlay_body: str, secret: str, carried: str, admitted: str
+) -> None:
+    """yaadgaar #1304: another module's leaf is a real Secret, and its common name is the wrong identity."""
+    values = overlay(tmp_path / "another-modules-leaf.yaml", overlay_body)
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert "carries the common name" in result.stderr, result.stderr
+    assert f'{key} names the Secret "{secret}"' in result.stderr, result.stderr
+    assert f'"{carried}"' in result.stderr, result.stderr
+    assert f'"{admitted}"' in result.stderr, result.stderr
+
+
+def test_a_leaf_whose_common_name_is_overridden_refuses_on_its_own_name(tmp_path: Path) -> None:
+    """THE CN IS READ FROM THE LEAF MAP: the right Secret name with an overridden CN still refuses."""
+    values = overlay(
+        tmp_path / "audit-leaf-renamed-cn.yaml",
+        "platform:\n  certificates:\n    leaves:\n      audit-client-tls:\n        commonName: audit-caller-2\n"
+        # The adopter values leave `audit`'s leaf unnamed until its TLS contract, so name it here.
+        "audit:\n  auditDb:\n    tls:\n      clientCertSecret: audit-client-tls\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert 'audit.auditDb.tls.clientCertSecret names the Secret "audit-client-tls"' in result.stderr, result.stderr
+    assert '"audit-caller-2"' in result.stderr, result.stderr
+    assert '"audit-caller"' in result.stderr, result.stderr
+
+
+def test_a_leaf_under_another_name_with_the_admitted_common_name_renders(tmp_path: Path) -> None:
+    """NO NAMING CONVENTION IS ASSUMED: an adopter's own leaf name renders when its CN is the admitted one."""
+    values = overlay(
+        tmp_path / "audit-leaf-under-another-name.yaml",
+        "platform:\n  certificates:\n    leaves:\n      my-audit-leaf:\n        commonName: audit-caller\n"
+        "        usages: [client auth, digital signature]\n        renewBefore: 894h\n"
+        "audit:\n  auditDb:\n    tls:\n      clientCertSecret: my-audit-leaf\n",
+    )
+    documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert any(
+        document.get("kind") == "Certificate" and (document.get("metadata") or {}).get("name") == "my-audit-leaf"
+        for document in documents
+    ), "the adopter's own leaf did not render, so this case proves nothing"
+
+
+def test_iams_nats_client_leaf_is_not_held_to_a_common_name(tmp_path: Path) -> None:
+    """THE BROKER AUTHORIZES BY USER AND PASSWORD (`platform` `nats.config.merge.authorization`), NOT BY CN.
+
+    So `iam.nats.tls.clientCertSecret` carries no admitted CN, and another real
+    leaf there still renders. This case reddens if somebody adds one without a
+    gate to justify it.
+    """
+    values = overlay(
+        tmp_path / "iam-nats-gateways-leaf.yaml", "iam:\n  nats:\n    tls:\n      clientCertSecret: gateway-client-tls\n"
+    )
+    documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert documents
+
+
 # ── B-U6 PART 1b: the six servers' own `tls.clientCaSecret` (ruling R7) ──────
 #
 # NO VENDORING NEEDED HERE, SAME AS PART 2 NOW THAT THE B-U5 CONTRACTS HAVE
