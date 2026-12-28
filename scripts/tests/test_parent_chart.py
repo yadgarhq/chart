@@ -162,13 +162,18 @@ CHART = REPO / "chart"
 # `block-db` are modules with no `condition`, the same four objects each:
 # Deployment, Service and PodDisruptionBudget 11 -> 15, ServiceAccount
 # 12 -> 16, 52 -> 68 objects. Their NetworkPolicies are off by default.
+#
+# audit P7 MOVED IT (K-8 expand): `audit` and `audit-db`, the same four objects
+# each: Deployment, Service and PodDisruptionBudget 15 -> 17, ServiceAccount
+# 16 -> 18, 68 -> 76 objects. Their NetworkPolicies are off by default.
+# Measured 2026-12-28 on helm 4.3.3.
 EXPECTED = {
     "ConfigMap": 4,
-    "Deployment": 15,
+    "Deployment": 17,
     "Job": 1,
-    "Service": 15,
-    "ServiceAccount": 16,
-    "PodDisruptionBudget": 15,
+    "Service": 17,
+    "ServiceAccount": 18,
+    "PodDisruptionBudget": 17,
     "HTTPRoute": 1,
     "NetworkPolicy": 1,
 }
@@ -376,31 +381,40 @@ API_VERSIONS = tuple(
 # Deployment 12 -> 16, Service 14 -> 18, ServiceAccount 15 -> 19,
 # PodDisruptionBudget 12 -> 16, ScaledObject 11 -> 15, MariaDB 4 -> 6,
 # 120 -> 148 objects. Measured 2026-12-27 on helm 4.3.3.
+#
+# audit P7 MOVED IT (K-8 expand; yadgarhq/docs plans/the-audit-module.md).
+# `platform` 0.3.2 (platform#130) adds three leaves (`audit-db-tls`,
+# `audit-tls`, `audit-client-tls`): Certificate 27 -> 30. `audit` and
+# `audit-db` add a Deployment, a Service, a ServiceAccount, a
+# PodDisruptionBudget and a ScaledObject each, and `audit-db` its MariaDB CR:
+# Deployment 16 -> 18, Service 18 -> 20, ServiceAccount 19 -> 21,
+# PodDisruptionBudget 16 -> 18, ScaledObject 15 -> 17, MariaDB 6 -> 7,
+# 148 -> 162 objects. Measured 2026-12-28 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
-    "Certificate": 27,
+    "Certificate": 30,
     "Cluster": 1,
     "ConfigMap": 5,
     "Database": 1,
-    "Deployment": 16,
+    "Deployment": 18,
     "EnvoyProxy": 1,
     "Gateway": 1,
     "GatewayClass": 1,
     "HTTPRoute": 1,
     "Issuer": 2,
     "Job": 5,
-    "MariaDB": 6,
+    "MariaDB": 7,
     "NetworkPolicy": 4,
-    "PodDisruptionBudget": 16,
+    "PodDisruptionBudget": 18,
     "Role": 3,
     "RoleBinding": 3,
-    "ScaledObject": 15,
-    "Service": 18,
-    "ServiceAccount": 19,
+    "ScaledObject": 17,
+    "Service": 20,
+    "ServiceAccount": 21,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 148
+ADOPTER_OBJECTS = 162
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -472,16 +486,16 @@ OBJECTS_PER_PROBE_JOB = 4
 # DISTINCT and six hours from its neighbour, so at most one service restarts per
 # renewal instant.
 #
-# TWENTY-SEVEN OBJECTS AND TWENTY-SIX VALUES since P7's `platform` 0.3.1 added
-# the six agent-prompt and block leaves on `840h` to `870h` (twenty-one and
-# twenty before it, from memory P8's three memory leaves on `822h`, `828h` and
-# `834h`), and the
+# THIRTY OBJECTS AND TWENTY-NINE VALUES since audit P7's `platform` 0.3.2 added
+# the three audit leaves on `876h`, `882h` and `888h` (twenty-seven and
+# twenty-six before it, from P7's six agent-prompt and block leaves on `840h` to
+# `870h`), and the
 # difference is exactly one object
 # contributing no rung: the CA root. It carries a `renewBefore` of its own — one
 # year against a ten-year duration — and nothing mounts it as a serving or client
 # credential, so its renewal re-signs with the same key rather than restarting a
 # service. The set is scoped to the Certificates that are not `isCA`.
-CERTIFICATES_AT_R5 = 27
+CERTIFICATES_AT_R5 = 30
 LADDER = {
     "720h",
     "726h",
@@ -513,6 +527,10 @@ LADDER = {
     "858h",
     "864h",
     "870h",
+    # audit P7: `audit-db-tls`, `audit-tls` and `audit-client-tls`.
+    "876h",
+    "882h",
+    "888h",
 }
 
 # THE PROBE/TOGGLE PAIRS, AND WHY THIS RENDER IS WHERE THEY BECOME ASSERTABLE.
@@ -877,6 +895,14 @@ block:
   autoscaling:
     enabled: false
 block-db:
+  autoscaling:
+    enabled: false
+  database:
+    create: false
+audit:
+  autoscaling:
+    enabled: false
+audit-db:
   autoscaling:
     enabled: false
   database:
@@ -1409,18 +1435,20 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Twenty-three `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled`, fifteen `autoscaling.enabled`,
-# and the agent-prompt and block pairs' six `tls.enabled` (`agent-prompt.tls`,
+# and a bare cluster declares nothing. Twenty-nine `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled`, seventeen `autoscaling.enabled`,
+# the agent-prompt and block pairs' six `tls.enabled` (`agent-prompt.tls`,
 # `agent-prompt.agentPromptDb.tls`, `agent-prompt-db.tls`, `block.tls`,
 # `block.blockDb.tls`, `block-db.tls`), which `chart/values.yaml` states only
-# for P7's K-8 expand step (memory P8's and tag P6's expand steps did the same;
-# their contract steps moved them to the adopter sources) — and fifteen
-# `create`: eight in `platform` and one `database.create` in each of the seven
-# `-db` charts. Asserted as equalities rather than floors, because a key that
+# for P7's K-8 expand step, and the audit pair's four (`audit.tls`,
+# `audit.auditDb.tls`, `audit.nats.tls`, `audit-db.tls`), stated only for audit
+# P7's expand step (memory P8's and tag P6's expand steps did the same; their
+# contract steps moved them to the adopter sources) — and sixteen `create`:
+# eight in `platform` and one `database.create` in each of the eight `-db`
+# charts. Asserted as equalities rather than floors, because a key that
 # stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 23
-CREATE_KEYS_IN_THE_PARENTS_VALUES = 15
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 29
+CREATE_KEYS_IN_THE_PARENTS_VALUES = 16
 
 
 def merged(base: dict, over: dict) -> dict:
@@ -2046,7 +2074,7 @@ def test_an_object_added_to_the_platform_layer_reddens_the_object_set_gate(tmp_p
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 876h\n",
+        "        renewBefore: 894h\n",
     )
     documents = adopter_render("-f", str(values))
     assert len(documents) == ADOPTER_OBJECTS + 1, (
@@ -2207,7 +2235,7 @@ def test_dropping_the_second_preflight_probe_reddens_the_hook_job_and_triple_gat
         "Job": 4,
         "Role": 2,
         "RoleBinding": 2,
-        "ServiceAccount": 18,
+        "ServiceAccount": 20,
     }, (
         f"the flip's kind-level census is {dict(kinds(documents))} and this test "
         f"expects the decomposition its own docstring names: one Job, one Role, "
@@ -2631,6 +2659,14 @@ GRPC_ENFORCE_WITHOUT_PRESENTER_CASES = [
         ['block-db.tls.clientAuth is "required"', "block.blockDb.tls.enabled is false"],
         id="block-db-from-block",
     ),
+    # audit P7 (K-8 expand): `audit-db` admits `audit` alone. No `audit` case:
+    # nothing calls `audit` over gRPC in this estate.
+    pytest.param(
+        "audit-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: audit-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "audit:\n  auditDb:\n    tls:\n      enabled: false\n",
+        ['audit-db.tls.clientAuth is "required"', "audit.auditDb.tls.enabled is false"],
+        id="audit-db-from-audit",
+    ),
 ]
 
 
@@ -2726,6 +2762,13 @@ EMPTY_CALLER_SECRET_CASES = [
         'block-db.tls.clientAuth is "required"',
         "block.blockDb.tls.clientCertSecret is \"\"",
         id="block-db-from-block",
+    ),
+    pytest.param(
+        "audit-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: audit-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "audit:\n  auditDb:\n    tls:\n      enabled: true\n      clientCertSecret: \"\"\n",
+        'audit-db.tls.clientAuth is "required"',
+        "audit.auditDb.tls.clientCertSecret is \"\"",
+        id="audit-db-from-audit",
     ),
 ]
 
@@ -2898,6 +2941,12 @@ GRPC_CLIENT_SECRET_TYPO_CASES = [
         "block:\n  blockDb:\n    tls:\n      clientCertSecret: blokc-client-tls\n",
         "blokc-client-tls",
         id="block-to-block-db",
+    ),
+    pytest.param(
+        "audit.auditDb.tls.clientCertSecret",
+        "audit:\n  auditDb:\n    tls:\n      clientCertSecret: audti-client-tls\n",
+        "audti-client-tls",
+        id="audit-to-audit-db",
     ),
     # THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the parent
     # defaults it to `seeder-client-tls`, which `platform` 0.2.6 issues, and a
@@ -3153,6 +3202,16 @@ GRPC_SERVER_CLIENT_CA_SECRET_KEYS = [
         "block-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
         id="block-db",
     ),
+    pytest.param(
+        "audit.tls.clientCaSecret",
+        "audit:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="audit",
+    ),
+    pytest.param(
+        "audit-db.tls.clientCaSecret",
+        "audit-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="audit-db",
+    ),
 ]
 
 
@@ -3263,6 +3322,13 @@ UPSTREAM_CLIENT_CA_SECRET_KEYS = [
         "iam:\n  nats:\n    tls:\n      caSecret: a-typo-d-name\n",
         "verifies the broker against",
         id="iam-nats",
+    ),
+    # audit P7: the broker's third client (audit AU6).
+    pytest.param(
+        "audit.nats.tls.caSecret",
+        "audit:\n  nats:\n    tls:\n      caSecret: a-typo-d-name\n",
+        "verifies the broker against",
+        id="audit-nats",
     ),
 ]
 
@@ -3578,10 +3644,76 @@ def test_nats_clientauth_required_with_both_clients_presenting_does_not_refuse(t
         + NATS_UPSTREAM_VERIFIED_TLS
         + "gateway:\n  nats:\n    tls:\n      enabled: true\n"
         "  clientCertificate:\n    secret: gateway-client-tls\n"
-        "iam:\n  nats:\n    tls:\n      enabled: true\n",
+        "iam:\n  nats:\n    tls:\n      enabled: true\n"
+        + AUDIT_PRESENTS_TO_THE_BROKER,
     )
     documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
     assert documents
+
+
+# audit P7: `audit` IS THE BROKER'S THIRD CLIENT (audit AU6, ADR-1697). It presents
+# one leaf on both its hops, `audit.auditDb.tls.clientCertSecret`
+# (`audit-client-tls`, `platform` 0.3.2), and its chart ships no
+# `nats.tls.caSecret` default, so a TLS broker dial names the broker's CA.
+AUDIT_PRESENTS_TO_THE_BROKER = (
+    "audit:\n  nats:\n    tls:\n      enabled: true\n      caSecret: nats-tls\n      caSecretKey: ca.crt\n"
+    "  auditDb:\n    tls:\n      clientCertSecret: audit-client-tls\n"
+)
+NATS_REQUIRED_GATEWAY_AND_IAM_PRESENT = (
+    "platform:\n  nats:\n    tls:\n      enabled: true\n      clientAuth: required\n"
+    + NATS_UPSTREAM_VERIFIED_TLS
+    + "gateway:\n  nats:\n    tls:\n      enabled: true\n"
+    "  clientCertificate:\n    secret: gateway-client-tls\n"
+    "iam:\n  nats:\n    tls:\n      enabled: true\n"
+)
+AUDIT_NATS_CLIENTAUTH_CASES = [
+    pytest.param(
+        # the chart's own expand default: `audit.nats.tls.enabled: false`.
+        "",
+        "audit.nats.tls.enabled is false",
+        id="audit-cleartext",
+    ),
+    pytest.param(
+        "audit:\n  nats:\n    tls:\n      enabled: true\n      caSecret: nats-tls\n      caSecretKey: ca.crt\n",
+        'audit.auditDb.tls.clientCertSecret is ""',
+        id="audit-empty",
+    ),
+]
+
+
+@pytest.mark.parametrize(("audit_body", "expected_substring"), AUDIT_NATS_CLIENTAUTH_CASES)
+def test_nats_clientauth_required_with_audit_not_presenting_refuses(
+    tmp_path: Path, audit_body: str, expected_substring: str
+) -> None:
+    """audit P7: gateway and iam both present, and `audit` does not.
+
+    The gateway-and-iam clause stays silent here, so the refusal is the audit
+    clause's alone: the posture argocd would hit if it pinned this parent
+    without the audit values (yaadgaar #840 item 3).
+    """
+    values = overlay(tmp_path / "nats-required-audit-absent.yaml", NATS_REQUIRED_GATEWAY_AND_IAM_PRESENT + audit_body)
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert 'platform.nats.tls.clientAuth is "required"' in result.stderr, result.stderr
+    assert "audit — the broker's third client" in result.stderr, result.stderr
+    assert expected_substring in result.stderr, result.stderr
+    assert "NATS's only two clients" not in result.stderr, result.stderr
+
+
+def test_nats_tls_only_with_audit_in_cleartext_refuses(tmp_path: Path) -> None:
+    """audit P7: the transport clause for the third client. gateway and iam dial TLS."""
+    values = overlay(
+        tmp_path / "nats-tls-only-audit-cleartext.yaml",
+        'platform:\n  nats:\n    tls:\n      enabled: true\n      clientAuth: "off"\n'
+        + NATS_UPSTREAM_TLS
+        + "gateway:\n  nats:\n    tls:\n      enabled: true\n"
+        "iam:\n  nats:\n    tls:\n      enabled: true\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert "audit.nats.tls.enabled is false" in result.stderr, result.stderr
+    assert "platform.nats.config.merge.allow_non_tls is not true" in result.stderr, result.stderr
+    assert "gateway.nats.tls.enabled is" not in result.stderr, result.stderr
 
 
 def test_valkey_clientauth_with_an_empty_presenting_secret_refuses(tmp_path: Path) -> None:
@@ -3694,13 +3826,13 @@ def test_a_sixteenth_certificate_reddens_the_ladder_gate(tmp_path: Path) -> None
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 876h\n",
+        "        renewBefore: 894h\n",
     )
     failures = ladder_failures(
         adopter_render("-f", str(values)), CERTIFICATES_AT_R5, LADDER
     )
     assert failures, "an extra Certificate did not redden the ladder gate"
-    assert "expected 27 Certificate objects, found 28" in "\n".join(failures), failures
+    assert "expected 30 Certificate objects, found 31" in "\n".join(failures), failures
 
 
 def test_two_leaves_sharing_a_rung_redden_the_ladder_gate(tmp_path: Path) -> None:
@@ -3758,6 +3890,8 @@ def probes_declared(documents: list[dict]) -> list[str]:
 AUTOSCALING_MODULES = (
     "agent-prompt",
     "agent-prompt-db",
+    "audit",
+    "audit-db",
     "block",
     "block-db",
     "gateway",
@@ -3772,7 +3906,7 @@ AUTOSCALING_MODULES = (
     "task",
     "task-db",
 )
-DATABASE_MODULES = ("agent-prompt-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
+DATABASE_MODULES = ("agent-prompt-db", "audit-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
 
 
 # THE OFF END OF EACH PAIR. It moves BOTH members, which is what makes it the
@@ -3828,7 +3962,7 @@ def prometheus_address_failures(documents: list[dict]) -> list[str]:
     }
     failures = []
     if sorted(queried) != sorted(AUTOSCALING_MODULES):
-        failures.append(f"ScaledObjects render for {sorted(queried)}, not the fifteen modules")
+        failures.append(f"ScaledObjects render for {sorted(queried)}, not the seventeen modules")
     failures += [
         f"`{name}` queries {addresses} and the preflight probes {probed}"
         for name, addresses in sorted(queried.items())
@@ -5850,7 +5984,7 @@ def duplicated_names(declared: list[tuple[str, str]]) -> dict[str, list[str]]:
     return {name: where for name, where in places.items() if len(where) > 1}
 
 
-@pytest.mark.parametrize("module", ["task-db", "iam-db", "project-db", "tag-db", "agent-prompt-db", "block-db"])
+@pytest.mark.parametrize("module", ["task-db", "iam-db", "project-db", "tag-db", "agent-prompt-db", "block-db", "audit-db"])
 def test_one_modules_create_toggle_aborts_the_whole_parent_render_and_names_the_module(
     module: str, tmp_path: Path
 ) -> None:
@@ -8824,7 +8958,7 @@ AVAILABILITY_KEYS = (
     ("topologySpread", "whenUnsatisfiable"),
     ("topologySpread", "topologyKey"),
 )
-DB_CHARTS = ("agent-prompt-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
+DB_CHARTS = ("agent-prompt-db", "audit-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
 
 
 def vendored_values(module: str) -> dict:

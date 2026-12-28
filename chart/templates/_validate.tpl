@@ -733,6 +733,14 @@ read `leaves` at all, so it does not need it.
 {{- if $blockDbClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" "block-db.tls.clientCaSecret" "name" $blockDbClientCa) -}}
 {{- end -}}
+{{- $auditClientCa := default "" (default dict (default dict (default dict .Subcharts.audit).Values).tls).clientCaSecret -}}
+{{- if $auditClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "audit.tls.clientCaSecret" "name" $auditClientCa) -}}
+{{- end -}}
+{{- $auditDbClientCa := default "" (default dict (default dict (default dict (index .Subcharts "audit-db")).Values).tls).clientCaSecret -}}
+{{- if $auditDbClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "audit-db.tls.clientCaSecret" "name" $auditDbClientCa) -}}
+{{- end -}}
 {{- range $clientCaSecrets -}}
 {{- if eq .name $internalCaName -}}
 {{- $refusals = append $refusals (printf (join "" (list
@@ -795,6 +803,15 @@ exists to catch (measured: it did, on the first version of this line).
 {{- $iamNatsCa := default "" (default dict (default dict (default dict (default dict .Subcharts.iam).Values).nats).tls).caSecret -}}
 {{- if $iamNatsCa -}}
 {{- $upstreamCaSecrets = append $upstreamCaSecrets (dict "key" "iam.nats.tls.caSecret" "name" $iamNatsCa "verifies" "the broker" "runs" $natsRuns) -}}
+{{- end -}}
+{{/*
+audit P7: `audit` is the broker's third client (audit AU6, ADR-1697). Its chart
+ships no `nats.tls.caSecret` default; when an adopter names one, it is the
+bundle `audit` verifies the broker against, read the same way.
+*/}}
+{{- $auditNatsCa := default "" (default dict (default dict (default dict (default dict .Subcharts.audit).Values).nats).tls).caSecret -}}
+{{- if $auditNatsCa -}}
+{{- $upstreamCaSecrets = append $upstreamCaSecrets (dict "key" "audit.nats.tls.caSecret" "name" $auditNatsCa "verifies" "the broker" "runs" $natsRuns) -}}
 {{- end -}}
 {{- range $upstreamCaSecrets -}}
 {{- if eq .name $internalCaName -}}
@@ -889,6 +906,17 @@ read the same way at the pinned `agent-prompt` 0.1.2 and `block` 0.1.2.
 {{- $blockDbCallerSecret := default "" (default dict (default dict (default dict (default dict (index .Subcharts "block")).Values).blockDb).tls).clientCertSecret -}}
 {{- if $blockDbCallerSecret -}}
 {{- $clientSecrets = append $clientSecrets (dict "key" "block.blockDb.tls.clientCertSecret" "name" $blockDbCallerSecret "runs" true) -}}
+{{- end -}}
+{{/*
+audit P7 ADDS `audit.auditDb.tls.clientCertSecret`, the leaf `audit` presents
+to `audit-db` (`audit-client-tls`, CN `audit-caller`; `platform` 0.3.2), read at
+the pinned `audit` 0.1.1. `audit` presents the SAME leaf to the broker (as
+gateway presents one leaf on every hop), so it has no separate NATS key.
+`"runs" true`: `audit-db` is a module this parent always deploys.
+*/}}
+{{- $auditDbCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.audit).Values).auditDb).tls).clientCertSecret -}}
+{{- if $auditDbCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "audit.auditDb.tls.clientCertSecret" "name" $auditDbCallerSecret "runs" true) -}}
 {{- end -}}
 {{/*
 THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the Secret its Job
@@ -1242,6 +1270,28 @@ pinned gateway has no `agentPrompt` dial until AP6, which adds the clause.
 {{- end -}}
 
 {{/*
+THE AUDIT PAIR (audit P7, yadgarhq/docs plans/the-audit-module.md). One presenter
+clause, the shape of the block pair's: `audit-db`'s only caller is `audit`, which
+presents `audit.auditDb.tls.clientCertSecret`. No clause covers `audit`'s own
+`tls.clientAuth`: nothing in this estate calls `audit` over gRPC (`iam` reaches
+it through the broker, and the pinned gateway has no audit upstream).
+*/}}
+{{- $auditDbTls := default dict (default dict (default dict (index .Subcharts "audit-db")).Values).tls -}}
+{{- if and (kindIs "string" $auditDbTls.clientAuth) (has $auditDbTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.audit).Values).auditDb).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.audit).Values).auditDb).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "audit-db.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "audit — audit-db's only caller in this estate — presents none: "
+      "audit.auditDb.tls.enabled is %t and audit.auditDb.tls.clientCertSecret is %q. Set "
+      "audit.auditDb.tls.enabled true and name audit.auditDb.tls.clientCertSecret, or set "
+      "audit-db.tls.clientAuth back to \"off\"."))
+      $auditDbTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 B-U6, PART 3 (ledger 925/770, M-reaudit-B RS-5, M-reaudit3-B): NATS AND VALKEY,
 WHOSE `tls.clientAuth`, `tls.enabled` AND `tls.plaintext` ARE PLATFORM-OWNED
 KEYS (B-L1, the folded B-N2/B-V2 expand) THE PARENT ALONE CAN CROSS-CHECK
@@ -1358,6 +1408,43 @@ true.
       "Set both clients' nats.tls.enabled true, or set platform.nats.config.merge.allow_non_tls "
       "true to let a plaintext client through the same port."))
       $gatewayEnabled $iamEnabled) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+audit P7: `audit` JOINS gateway AND iam AS THE BROKER'S THIRD CLIENT (audit AU6,
+ADR-1697; B-U6 part 3). It subscribes to `yadgar.audit.auth.record` and answers
+iam's request. Two clauses of its own, the shapes of the two above, so their
+messages stay as they were. `audit` presents ONE leaf on both its hops,
+`audit.auditDb.tls.clientCertSecret` (`audit/templates/deployment.yaml`
+`$presentsIdentity`), as gateway presents `clientCertificate.secret`.
+*/}}
+{{- $auditNatsEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.audit).Values).nats).tls).enabled -}}
+{{- if hasKey .Subcharts "audit" -}}
+{{- if and (kindIs "string" $natsTls.clientAuth) (eq $natsTls.clientAuth "required") -}}
+{{- $auditSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.audit).Values).auditDb).tls).clientCertSecret -}}
+{{- if or (not $auditNatsEnabled) (not $auditSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "platform.nats.tls.clientAuth is \"required\", which verifies a client certificate on every "
+      "connection, and audit — the broker's third client in this estate — presents it like this: "
+      "audit.nats.tls.enabled is %t and audit.auditDb.tls.clientCertSecret is %q (audit presents "
+      "that one leaf on its broker hop too). A client whose nats.tls.enabled is false connects in "
+      "cleartext and presents no certificate, and an empty secret presents no identity — either "
+      "way the broker cannot verify it. Set audit.nats.tls.enabled true and name "
+      "audit.auditDb.tls.clientCertSecret, or set platform.nats.tls.clientAuth back to \"off\"."))
+      $auditNatsEnabled $auditSecret) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (kindIs "bool" $natsTls.enabled) $natsTls.enabled -}}
+{{- $allowNonTls := (default dict (default dict (default dict $platformTlsValues.nats).config).merge).allow_non_tls -}}
+{{- if and (not (and (kindIs "bool" $allowNonTls) $allowNonTls)) (not $auditNatsEnabled) -}}
+{{- $refusals = append $refusals (join "" (list
+      "platform.nats.tls.enabled is true and platform.nats.config.merge.allow_non_tls is not true, "
+      "so the broker accepts only TLS connections, and audit.nats.tls.enabled is false — audit, "
+      "the broker's third client, dials in cleartext and the broker would refuse it at the socket. "
+      "Set audit.nats.tls.enabled true, or set platform.nats.config.merge.allow_non_tls true to let "
+      "a plaintext client through the same port.")) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -1539,7 +1626,7 @@ There is no comparison with the gateway's bound: Max ruled a value above it.
 
 {{/*
 THE CALLER'S REQUEST TIMEOUT MUST EXCEED ITS DATABASE MODULE'S POOL WAIT (yaadgaar
-#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag`, `memory`, `agent-prompt` and `block` each dial their `-db` module
+#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag`, `memory`, `agent-prompt`, `block` and `audit` each dial their `-db` module
 over `yadgar-dial` with `<dial>.requestTimeoutSeconds`, a value in the CALLER's
 chart. The `-db` module bounds its pool wait with
 `database.acquireTimeoutSeconds`, a value in ITS chart, and cannot read the
@@ -1562,7 +1649,7 @@ schema and render checks own the type, and a refusal here must never be the firs
 word on a shape they would name better. EQUAL IS REFUSED. Compared as numbers,
 never as strings.
 */}}
-{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") (list "agent-prompt" "agentPromptDb" "agent-prompt-db") (list "block" "blockDb" "block-db") -}}
+{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") (list "agent-prompt" "agentPromptDb" "agent-prompt-db") (list "block" "blockDb" "block-db") (list "audit" "auditDb" "audit-db") -}}
 {{- $caller := index $pair 0 -}}
 {{- $dial := index $pair 1 -}}
 {{- $database := index $pair 2 -}}
