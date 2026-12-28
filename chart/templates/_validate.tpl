@@ -844,11 +844,11 @@ range's OWN refusal instead of panicking on this line.
 {{- $clientSecrets := list -}}
 {{- $gatewayCallerSecret := default "" (default dict (default dict (default dict .Subcharts.gateway).Values).clientCertificate).secret -}}
 {{- if $gatewayCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "gateway.clientCertificate.secret" "name" $gatewayCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "gateway.clientCertificate.secret" "name" $gatewayCallerSecret "runs" true "expect" "gateway-caller" "gate" "iam (GATEWAY_CALLER), project (GATEWAY_CALLER, LIST_CALLER), memory (GATEWAY_CALLER on SubmitMemory) and audit (CALLER) each admit only that name and refuse every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{- $iamCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.iam).Values).iamDb).tls).clientCertSecret -}}
 {{- if $iamCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "iam.iamDb.tls.clientCertSecret" "name" $iamCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "iam.iamDb.tls.clientCertSecret" "name" $iamCallerSecret "runs" true "expect" "iam-caller" "gate" "iam-db's caller gate (IAM_CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
 `iam.nats.tls.clientCertSecret` CARRIES `"runs" $natsRuns`, UNLIKE THE OTHER
@@ -868,15 +868,26 @@ configuration, the same false positive `.runs` already closes below for
 {{- end -}}
 {{- $taskCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.task).Values).taskDb).tls).clientCertSecret -}}
 {{- if $taskCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "task.taskDb.tls.clientCertSecret" "name" $taskCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "task.taskDb.tls.clientCertSecret" "name" $taskCallerSecret "runs" true "expect" "task-caller" "gate" "") -}}
 {{- end -}}
 {{- $projectCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.project).Values).projectDb).tls).clientCertSecret -}}
 {{- if $projectCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "project.projectDb.tls.clientCertSecret" "name" $projectCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "project.projectDb.tls.clientCertSecret" "name" $projectCallerSecret "runs" true "expect" "project-caller" "gate" "project-db's caller gate (SYNC_CALLER, REGISTER_CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{- $tagCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.tag).Values).tagDb).tls).clientCertSecret -}}
 {{- if $tagCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "tag.tagDb.tls.clientCertSecret" "name" $tagCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "tag.tagDb.tls.clientCertSecret" "name" $tagCallerSecret "runs" true "expect" "tag-caller" "gate" "") -}}
+{{- end -}}
+{{/*
+`tag.valkey.tls.clientCertSecret` (tag 0.1.6 schema; no default, so only the
+schema declares it): the leaf `tag` presents to Valkey. `"runs" $valkeyRuns`,
+as `iam.nats` carries `$natsRuns`: a bring-your-own cache mints its own leaf
+under a name this chart never issues. Valkey's `--tls-auth-clients` verifies
+only the CA, so `tag-caller` is the identity rule, not a runtime gate.
+*/}}
+{{- $tagValkeyCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.tag).Values).valkey).tls).clientCertSecret -}}
+{{- if $tagValkeyCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "tag.valkey.tls.clientCertSecret" "name" $tagValkeyCallerSecret "runs" $valkeyRuns "expect" "tag-caller" "gate" "") -}}
 {{- end -}}
 {{/*
 MEMORY P8 ADDS `memory.memoryDb.tls.clientCertSecret` and
@@ -886,11 +897,22 @@ MEMORY P8 ADDS `memory.memoryDb.tls.clientCertSecret` and
 */}}
 {{- $memoryDbCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).memoryDb).tls).clientCertSecret -}}
 {{- if $memoryDbCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "memory.memoryDb.tls.clientCertSecret" "name" $memoryDbCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "memory.memoryDb.tls.clientCertSecret" "name" $memoryDbCallerSecret "runs" true "expect" "memory-caller" "gate" "memory-db's caller gate (MEMORY_CALLER) admits only that name on its cross-owner verbs and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{- $memoryTagCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).clientCertSecret -}}
 {{- if $memoryTagCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "memory.tag.tls.clientCertSecret" "name" $memoryTagCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "memory.tag.tls.clientCertSecret" "name" $memoryTagCallerSecret "runs" true "expect" "memory-caller" "gate" "") -}}
+{{- end -}}
+{{/*
+memory 0.2.1's THIRD DIAL (review of chart#152): `memory.queue.tls.clientCertSecret`,
+the leaf `memory` presents to `queue`. `queue` admits only `memory-caller` on
+EnqueueWrite (`src/service/caller.rs` `MEMORY`), so the same leaf as memory's
+other two dials. `"runs" true` like them: a name memory mounts is checked
+whether or not the hop's `tls.enabled` is on.
+*/}}
+{{- $memoryQueueCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).queue).tls).clientCertSecret -}}
+{{- if $memoryQueueCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "memory.queue.tls.clientCertSecret" "name" $memoryQueueCallerSecret "runs" true "expect" "memory-caller" "gate" "queue's caller gate (MEMORY on EnqueueWrite) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
 P7 ADDS `agent-prompt.agentPromptDb.tls.clientCertSecret` and
@@ -901,11 +923,11 @@ read the same way at the pinned `agent-prompt` 0.1.2 and `block` 0.1.2.
 */}}
 {{- $agentPromptDbCallerSecret := default "" (default dict (default dict (default dict (default dict (index .Subcharts "agent-prompt")).Values).agentPromptDb).tls).clientCertSecret -}}
 {{- if $agentPromptDbCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "agent-prompt.agentPromptDb.tls.clientCertSecret" "name" $agentPromptDbCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "agent-prompt.agentPromptDb.tls.clientCertSecret" "name" $agentPromptDbCallerSecret "runs" true "expect" "agent-prompt-caller" "gate" "") -}}
 {{- end -}}
 {{- $blockDbCallerSecret := default "" (default dict (default dict (default dict (default dict (index .Subcharts "block")).Values).blockDb).tls).clientCertSecret -}}
 {{- if $blockDbCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "block.blockDb.tls.clientCertSecret" "name" $blockDbCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "block.blockDb.tls.clientCertSecret" "name" $blockDbCallerSecret "runs" true "expect" "block-caller" "gate" "") -}}
 {{- end -}}
 {{/*
 audit P7 ADDS `audit.auditDb.tls.clientCertSecret`, the leaf `audit` presents
@@ -916,7 +938,7 @@ gateway presents one leaf on every hop), so it has no separate NATS key.
 */}}
 {{- $auditDbCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.audit).Values).auditDb).tls).clientCertSecret -}}
 {{- if $auditDbCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "audit.auditDb.tls.clientCertSecret" "name" $auditDbCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "audit.auditDb.tls.clientCertSecret" "name" $auditDbCallerSecret "runs" true "expect" "audit-caller" "gate" "audit-db's caller gate (CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
 THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the Secret its Job
@@ -929,7 +951,7 @@ it names a typo in the Secret key in this parent's own words.
 */}}
 {{- $seederCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.seeder).Values).project).tls).clientCertSecret -}}
 {{- if $seederCallerSecret -}}
-{{- $clientSecrets = append $clientSecrets (dict "key" "seeder.project.tls.clientCertSecret" "name" $seederCallerSecret "runs" true) -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "seeder.project.tls.clientCertSecret" "name" $seederCallerSecret "runs" true "expect" "seeder-caller" "gate" "project (SYNC_CALLER on SyncProjects) and iam (SEEDER_CALLER on SyncTeams) each admit only that name and refuse every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{- range $clientSecrets -}}
 {{- if and .runs (not (hasKey $leaves .name)) -}}
@@ -940,6 +962,55 @@ it names a typo in the Secret key in this parent's own words.
       "cert-manager never creates: the pod mounting it sticks in ContainerCreating. Check the name "
       "against platform.certificates.leaves for a typo in %s."))
       .key .name .name .key) -}}
+{{- end -}}
+{{/*
+yaadgaar #1304: A NAMED LEAF MUST CARRY THE COMMON NAME ITS SERVER ADMITS. The
+check above proves the Secret exists; it does not prove it is THIS caller's.
+Every leaf verifies against the one internal CA, so another module's leaf
+handshakes, and a server with a caller gate then refuses every call
+PERMISSION_DENIED at runtime (measured: `audit.auditDb.tls.clientCertSecret:
+iam-client-tls` rendered exit 0, and `audit-db` v0.1.3 admits only
+`audit-caller`).
+
+THE CN IS READ FROM THE LEAF MAP, NOT DERIVED FROM THE SECRET NAME. `platform`'s
+`certificates.yaml` writes `commonName: $leaf.commonName` verbatim, so
+`platform.certificates.leaves.<name>.commonName` IS the name cert-manager mints,
+an adopter's override included. No `<caller>-client-tls` naming convention is
+assumed.
+
+`.expect` IS THE PARENT'S TABLE, set at each gather site above, each value read
+from the server's own constant at the pin (`.gate` names it). Seven keys have a
+runtime gate: gateway's leaf (iam, project, memory, audit), iam-db, project-db,
+memory-db, queue (from memory), audit-db, and the seeder's (project, iam). Six
+have none at their pins — task-db, tag-db, tag (from memory), agent-prompt-db,
+block-db and Valkey (from tag) verify only the CA — and carry `.expect` anyway,
+as an identity rule: `platform`
+documents the `-caller` CN as the caller's identity, so a leaf naming another
+module is a mistake the day such a gate lands, and its message says no gate
+refuses it today. `iam.nats.tls.clientCertSecret` carries no `.expect`: the broker
+authorizes by user and password, not by CN.
+`test_every_client_leaf_key_a_pinned_subchart_declares_is_gathered` reddens on a
+pinned subchart's client-leaf key that is neither gathered here nor exempt.
+
+SKIPPED WHEN THE NAME IS NOT A LEAF (the refusal above already names it, once),
+and when the leaf's `commonName` is not a string (`platform`'s own render check
+names that shape; reading it here would panic on the comparison instead).
+*/}}
+{{- if and .runs .expect (hasKey $leaves .name) -}}
+{{- $leaf := index $leaves .name -}}
+{{- $carried := "" -}}
+{{- if kindIs "map" $leaf -}}{{- $carried = index $leaf "commonName" -}}{{- end -}}
+{{- if and (kindIs "string" $carried) (ne $carried .expect) -}}
+{{- $why := .gate -}}
+{{- if not $why -}}
+{{- $why = printf "no server gate refuses it at this pin (the server verifies only the CA), but the leaf's common name is the caller's identity, and %s names a leaf that is not %q's" .key .expect -}}
+{{- end -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "%s names the Secret %q, and that leaf carries the common name %q in "
+      "platform.certificates.leaves, not %q: %s. Name the key of platform.certificates.leaves "
+      "whose commonName is %q."))
+      .key .name $carried .expect $why .expect) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

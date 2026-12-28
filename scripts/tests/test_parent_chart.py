@@ -3136,6 +3136,272 @@ def test_a_bring_your_own_broker_with_a_custom_iam_nats_client_secret_has_no_fal
     assert documents
 
 
+# ── yaadgaar #1304: a named client leaf must carry the common name its server admits ──
+#
+# PART 1 above proves a client Secret NAME is a key of `platform.certificates.leaves`.
+# It said nothing about WHICH leaf: `audit.auditDb.tls.clientCertSecret: iam-client-tls`
+# names a real leaf, rendered exit 0, and `audit-db` v0.1.3 then refused every call
+# PERMISSION_DENIED, because its caller gate (`src/service.rs` `CALLER`) admits only the
+# common name `audit-caller` and every leaf verifies against the same internal CA.
+#
+# THE COMMON NAME IS READ FROM THE LEAF MAP, NOT GUESSED FROM THE SECRET NAME.
+# `platform`'s `certificates.yaml` writes `commonName: $leaf.commonName` verbatim, so
+# `platform.certificates.leaves.<name>.commonName` is the CN cert-manager mints, an
+# adopter's override included. The two cases after the table prove that: an
+# overridden CN on the RIGHT name refuses, and a leaf under ANOTHER name with the
+# right CN renders.
+#
+# EACH ROW: (key, overlay, the other module's leaf, the CN that leaf carries, the CN
+# the key must carry). The first two rows are the two the task names.
+CLIENT_LEAF_WRONG_CN_CASES = [
+    pytest.param(
+        "audit.auditDb.tls.clientCertSecret",
+        "audit:\n  auditDb:\n    tls:\n      clientCertSecret: iam-client-tls\n",
+        "iam-client-tls", "iam-caller", "audit-caller",
+        id="audit-db-refuses-iams-leaf",
+    ),
+    pytest.param(
+        "block.blockDb.tls.clientCertSecret",
+        "block:\n  blockDb:\n    tls:\n      clientCertSecret: task-client-tls\n",
+        "task-client-tls", "task-caller", "block-caller",
+        id="block-db-refuses-tasks-leaf",
+    ),
+    pytest.param(
+        "gateway.clientCertificate.secret",
+        "gateway:\n  clientCertificate:\n    secret: iam-client-tls\n",
+        "iam-client-tls", "iam-caller", "gateway-caller",
+        id="gateway",
+    ),
+    pytest.param(
+        "iam.iamDb.tls.clientCertSecret",
+        "iam:\n  iamDb:\n    tls:\n      clientCertSecret: gateway-client-tls\n",
+        "gateway-client-tls", "gateway-caller", "iam-caller",
+        id="iam-db",
+    ),
+    pytest.param(
+        "project.projectDb.tls.clientCertSecret",
+        "project:\n  projectDb:\n    tls:\n      clientCertSecret: seeder-client-tls\n",
+        "seeder-client-tls", "seeder-caller", "project-caller",
+        id="project-db",
+    ),
+    pytest.param(
+        "memory.memoryDb.tls.clientCertSecret",
+        "memory:\n  memoryDb:\n    tls:\n      clientCertSecret: tag-client-tls\n",
+        "tag-client-tls", "tag-caller", "memory-caller",
+        id="memory-db",
+    ),
+    pytest.param(
+        "seeder.project.tls.clientCertSecret",
+        "seeder:\n  project:\n    tls:\n      clientCertSecret: project-client-tls\n",
+        "project-client-tls", "project-caller", "seeder-caller",
+        id="seeder-to-project",
+    ),
+    pytest.param(
+        "task.taskDb.tls.clientCertSecret",
+        "task:\n  taskDb:\n    tls:\n      clientCertSecret: block-client-tls\n",
+        "block-client-tls", "block-caller", "task-caller",
+        id="task-db",
+    ),
+    pytest.param(
+        "tag.tagDb.tls.clientCertSecret",
+        "tag:\n  tagDb:\n    tls:\n      clientCertSecret: memory-client-tls\n",
+        "memory-client-tls", "memory-caller", "tag-caller",
+        id="tag-db",
+    ),
+    pytest.param(
+        "memory.tag.tls.clientCertSecret",
+        "memory:\n  tag:\n    tls:\n      clientCertSecret: tag-client-tls\n",
+        "tag-client-tls", "tag-caller", "memory-caller",
+        id="memory-to-tag",
+    ),
+    pytest.param(
+        "agent-prompt.agentPromptDb.tls.clientCertSecret",
+        "agent-prompt:\n  agentPromptDb:\n    tls:\n      clientCertSecret: block-client-tls\n",
+        "block-client-tls", "block-caller", "agent-prompt-caller",
+        id="agent-prompt-db",
+    ),
+    pytest.param(
+        "tag.valkey.tls.clientCertSecret",
+        "tag:\n  valkey:\n    tls:\n      clientCertSecret: memory-client-tls\n",
+        "memory-client-tls", "memory-caller", "tag-caller",
+        id="tag-to-valkey",
+    ),
+]
+
+
+@pytest.mark.parametrize(("key", "overlay_body", "secret", "carried", "admitted"), CLIENT_LEAF_WRONG_CN_CASES)
+def test_a_client_leaf_whose_common_name_the_server_does_not_admit_refuses(
+    tmp_path: Path, key: str, overlay_body: str, secret: str, carried: str, admitted: str
+) -> None:
+    """yaadgaar #1304: another module's leaf is a real Secret, and its common name is the wrong identity."""
+    values = overlay(tmp_path / "another-modules-leaf.yaml", overlay_body)
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert "carries the common name" in result.stderr, result.stderr
+    assert f'{key} names the Secret "{secret}"' in result.stderr, result.stderr
+    assert f'"{carried}"' in result.stderr, result.stderr
+    assert f'"{admitted}"' in result.stderr, result.stderr
+
+
+def test_a_leaf_whose_common_name_is_overridden_refuses_on_its_own_name(tmp_path: Path) -> None:
+    """THE CN IS READ FROM THE LEAF MAP: the right Secret name with an overridden CN still refuses."""
+    values = overlay(
+        tmp_path / "audit-leaf-renamed-cn.yaml",
+        "platform:\n  certificates:\n    leaves:\n      audit-client-tls:\n        commonName: audit-caller-2\n"
+        # The adopter values leave `audit`'s leaf unnamed until its TLS contract, so name it here.
+        "audit:\n  auditDb:\n    tls:\n      clientCertSecret: audit-client-tls\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert 'audit.auditDb.tls.clientCertSecret names the Secret "audit-client-tls"' in result.stderr, result.stderr
+    assert '"audit-caller-2"' in result.stderr, result.stderr
+    assert '"audit-caller"' in result.stderr, result.stderr
+
+
+def test_a_leaf_under_another_name_with_the_admitted_common_name_renders(tmp_path: Path) -> None:
+    """NO NAMING CONVENTION IS ASSUMED: an adopter's own leaf name renders when its CN is the admitted one."""
+    values = overlay(
+        tmp_path / "audit-leaf-under-another-name.yaml",
+        "platform:\n  certificates:\n    leaves:\n      my-audit-leaf:\n        commonName: audit-caller\n"
+        "        usages: [client auth, digital signature]\n        renewBefore: 894h\n"
+        "audit:\n  auditDb:\n    tls:\n      clientCertSecret: my-audit-leaf\n",
+    )
+    documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert any(
+        document.get("kind") == "Certificate" and (document.get("metadata") or {}).get("name") == "my-audit-leaf"
+        for document in documents
+    ), "the adopter's own leaf did not render, so this case proves nothing"
+
+
+def test_iams_nats_client_leaf_is_not_held_to_a_common_name(tmp_path: Path) -> None:
+    """THE BROKER AUTHORIZES BY USER AND PASSWORD (`platform` `nats.config.merge.authorization`), NOT BY CN.
+
+    So `iam.nats.tls.clientCertSecret` carries no admitted CN, and another real
+    leaf there still renders. This case reddens if somebody adds one without a
+    gate to justify it.
+    """
+    values = overlay(
+        tmp_path / "iam-nats-gateways-leaf.yaml", "iam:\n  nats:\n    tls:\n      clientCertSecret: gateway-client-tls\n"
+    )
+    documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert documents
+
+
+# memory's THIRD dial (review of chart#152): `memory.queue.tls.clientCertSecret`.
+# `queue` admits only `memory-caller` on EnqueueWrite (queue `src/service/caller.rs`
+# `MEMORY`). memory 0.2.1 renders the hop only with `queue.host`/`port` set, so
+# the overlay sets them as a live install does.
+MEMORY_QUEUE_HOP = "memory:\n  queue:\n    host: queue\n    port: 50052\n    tls:\n      enabled: true\n      clientCertSecret: %s\n"
+
+
+def test_memorys_queue_leaf_whose_common_name_queue_does_not_admit_refuses(tmp_path: Path) -> None:
+    """The reviewer's case: `iam-client-tls` on memory's queue hop rendered exit 0."""
+    values = overlay(tmp_path / "memory-queue-iams-leaf.yaml", MEMORY_QUEUE_HOP % "iam-client-tls")
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert 'memory.queue.tls.clientCertSecret names the Secret "iam-client-tls"' in result.stderr, result.stderr
+    assert '"iam-caller"' in result.stderr, result.stderr
+    assert '"memory-caller"' in result.stderr, result.stderr
+    assert "EnqueueWrite" in result.stderr, result.stderr
+
+
+def test_a_typo_in_memorys_queue_client_secret_refuses_against_the_leaf_map(tmp_path: Path) -> None:
+    """PART 1 gathers the queue key too: a name that is not a leaf refuses."""
+    values = overlay(tmp_path / "memory-queue-typo.yaml", MEMORY_QUEUE_HOP % "memroy-client-tls")
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert "memory.queue.tls.clientCertSecret" in result.stderr, result.stderr
+    assert '"memroy-client-tls"' in result.stderr, result.stderr
+    assert "is not a key of platform.certificates.leaves" in result.stderr, result.stderr
+
+
+def test_memorys_own_leaf_on_the_queue_hop_renders(tmp_path: Path) -> None:
+    """The green half: `memory-client-tls` (CN `memory-caller`) on the queue hop renders."""
+    values = overlay(tmp_path / "memory-queue-own-leaf.yaml", MEMORY_QUEUE_HOP % "memory-client-tls")
+    assert render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+
+
+def test_a_bring_your_own_cache_with_a_custom_tag_valkey_client_secret_has_no_false_refusal(tmp_path: Path) -> None:
+    """`tag.valkey` carries `"runs" $valkeyRuns`: with `platform.valkey.create: false` the name is the adopter's own."""
+    values = overlay(
+        tmp_path / "bring-your-own-cache-tag-valkey.yaml",
+        "platform:\n  valkey:\n    create: false\ntag:\n  valkey:\n    tls:\n      clientCertSecret: my-caches-client-tls\n",
+    )
+    assert render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+
+
+# ── THE TRIPWIRE: every client-leaf key a pinned subchart declares is gathered ──
+#
+# A module release that adds a dial adds a client-leaf key, and nothing made the
+# parent gather it: `memory.queue.tls.clientCertSecret` arrived with memory 0.2.1
+# and neither PART 1 nor the CN check read it. This reads every key ending in
+# `tls.clientCertSecret` or `clientCertificate.secret` out of the packaged
+# subcharts under `chart/charts/` — their `values.yaml` AND `values.schema.json`,
+# because a key with no default (the seeder's `project.tls.clientCertSecret`) is
+# only in the schema — and demands each be a `$clientSecrets` entry in
+# `_validate.tpl` carrying an `"expect"` CN, or be named below with a reason.
+CLIENT_LEAF_KEY_SUFFIXES = (("tls", "clientCertSecret"), ("clientCertificate", "secret"))
+
+# Gathered for PART 1, deliberately held to no CN. Every entry needs its reason.
+CLIENT_LEAF_CN_EXEMPT = {
+    "iam.nats.tls.clientCertSecret": (
+        "the NATS broker authorizes by user and password (platform nats.config.merge.authorization), not by CN"
+    ),
+}
+
+CLIENT_SECRET_ENTRY = re.compile(r'append \$clientSecrets \(dict "key" "([^"]+)"(.*)$', re.MULTILINE)
+CLIENT_SECRET_EXPECT = re.compile(r'"expect" "([^"]+)"')
+
+
+def declared_client_leaf_keys() -> dict[str, str]:
+    """Every client-leaf key the packaged subcharts declare, as key -> where it was read."""
+    def walk(node, path, schema):
+        if not isinstance(node, dict):
+            return
+        children = (node.get("properties") or {}) if schema else node
+        for name, child in children.items():
+            here = path + [str(name)]
+            if tuple(here[-2:]) in CLIENT_LEAF_KEY_SUFFIXES:
+                yield ".".join(here)
+            yield from walk(child, here, schema)
+
+    found: dict[str, str] = {}
+    for archive in sorted((CHART / "charts").glob("*.tgz")):
+        with tarfile.open(archive) as bundle:
+            for member in bundle.getmembers():
+                parts = member.name.split("/")
+                if not member.isfile() or len(parts) != 2 or parts[1] not in ("values.yaml", "values.schema.json"):
+                    continue
+                text = bundle.extractfile(member).read().decode()
+                schema = parts[1].endswith(".json")
+                document = json.loads(text) if schema else (yaml.safe_load(text) or {})
+                for key in walk(document, [parts[0]], schema):
+                    found.setdefault(key, f"{archive.name}:{member.name}")
+    return found
+
+
+def gathered_client_leaf_keys(template: str) -> dict[str, str]:
+    """`$clientSecrets` entries in `_validate.tpl`, as key -> expected CN ("" when none)."""
+    gathered = {}
+    for key, rest in CLIENT_SECRET_ENTRY.findall(template):
+        expect = CLIENT_SECRET_EXPECT.search(rest)
+        gathered[key] = expect.group(1) if expect else ""
+    return gathered
+
+
+def test_every_client_leaf_key_a_pinned_subchart_declares_is_gathered() -> None:
+    """A subchart's client-leaf key the parent neither gathers nor exempts reddens here."""
+    declared = declared_client_leaf_keys()
+    assert len(declared) >= 12, f"read only {sorted(declared)}: is `helm dependency update chart` run?"
+    gathered = gathered_client_leaf_keys((CHART / "templates" / "_validate.tpl").read_text())
+    missing = {key: where for key, where in declared.items() if key not in gathered}
+    assert not missing, f"not gathered by PART 1 and the CN check in _validate.tpl: {missing}"
+    no_cn = {key for key in declared if not gathered.get(key) and key not in CLIENT_LEAF_CN_EXEMPT}
+    assert not no_cn, f"gathered with no \"expect\" CN and no reason in CLIENT_LEAF_CN_EXEMPT: {sorted(no_cn)}"
+    stale = {key for key in CLIENT_LEAF_CN_EXEMPT if gathered.get(key)}
+    assert not stale, f"exempt but carries an \"expect\" anyway: {sorted(stale)}"
+
+
 # ── B-U6 PART 1b: the six servers' own `tls.clientCaSecret` (ruling R7) ──────
 #
 # NO VENDORING NEEDED HERE, SAME AS PART 2 NOW THAT THE B-U5 CONTRACTS HAVE
