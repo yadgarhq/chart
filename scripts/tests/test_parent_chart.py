@@ -87,6 +87,7 @@ import socket
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -6507,10 +6508,16 @@ PARENT_REPOSITORY = "yadgarhq/charts/yadgar"
 
 REGISTRY_ATTEMPTS = 3
 REGISTRY_BACKOFF_SECONDS = 2.0
+MAX_TAG_PAGES = 100
+NEXT_PAGE = re.compile(r'<([^>]*)>\s*;[^,]*\brel="?next"?', re.IGNORECASE)
 
 
 class RegistryUnreachable(Exception):
     """GHCR did not ANSWER. Distinct from an answer that is wrong, which is never retried (task 590)."""
+
+
+class RegistryPagesExceeded(Exception):
+    """The tags list kept pointing at a next page past `MAX_TAG_PAGES`. Never retried, never truncated."""
 
 
 def unanswered(error: BaseException) -> bool:
@@ -6523,6 +6530,10 @@ def unanswered(error: BaseException) -> bool:
 def published_versions(repository: str = PARENT_REPOSITORY, pause=time.sleep) -> list[str]:
     """Every tag GHCR holds for `repository`, read anonymously from the OCI tags list.
 
+    The list is paged: GHCR answers `Link: <...>; rel="next"` once the tag count passes its
+    page size, whatever `n` asks for. Every page is read, at most `MAX_TAG_PAGES`; past that
+    it REFUSES with `RegistryPagesExceeded`. A relative Link resolves against the registry host.
+
     A registry that does not answer is tried `REGISTRY_ATTEMPTS` times with a growing pause,
     then REFUSES with `RegistryUnreachable`. FAIL-CLOSED: never a skip and never an empty
     listing, so a missing published parent cannot pass. A wrong answer or a 4xx is raised
@@ -6533,12 +6544,17 @@ def published_versions(repository: str = PARENT_REPOSITORY, pause=time.sleep) ->
         try:
             scope = f"{GHCR}/token?scope=repository:{repository}:pull"
             token = json.load(urllib.request.urlopen(scope, timeout=30))["token"]
-            request = urllib.request.Request(
-                f"{GHCR}/v2/{repository}/tags/list?n=10000", headers={"Authorization": f"Bearer {token}"}
-            )
-            with urllib.request.urlopen(request, timeout=30) as response:
-                assert "next" not in (response.headers.get("Link") or ""), "the tags list is paginated; read every page"
-                return json.load(response)["tags"]
+            tags: list[str] = []
+            url: str | None = f"{GHCR}/v2/{repository}/tags/list?n=10000"
+            for _ in range(MAX_TAG_PAGES):
+                request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    tags += json.load(response)["tags"] or []
+                    link = NEXT_PAGE.search(response.headers.get("Link") or "")
+                if link is None:
+                    return tags
+                url = urllib.parse.urljoin(f"{GHCR}/", link.group(1))
+            raise RegistryPagesExceeded(f"{repository} lists more than {MAX_TAG_PAGES} pages of tags; refusing to read on")
         except Exception as error:
             if not unanswered(error):
                 raise
@@ -6693,6 +6709,52 @@ def test_a_registry_that_refuses_with_a_client_error_is_not_retried(monkeypatch:
     with pytest.raises(urllib.error.HTTPError):
         published_versions(pause=lambda seconds: None)
     assert registry.calls == 1
+
+
+class RecordingRegistry(FakeRegistry):
+    """A FakeRegistry that also keeps the URL of every request it is handed."""
+
+    def __init__(self, script: list) -> None:
+        super().__init__(script)
+        self.urls: list[str] = []
+
+    def __call__(self, request: object, *args: object, **kwargs: object) -> object:
+        self.urls.append(request if isinstance(request, str) else request.full_url)
+        return super().__call__(request, *args, **kwargs)
+
+
+def a_page(tags: list[str], link: str | None = None) -> FakeResponse:
+    page = FakeResponse({"name": PARENT_REPOSITORY, "tags": tags})
+    if link is not None:
+        page.headers["Link"] = link
+    return page
+
+
+def test_every_page_of_the_tags_list_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GHCR pages the list with `Link: <...>; rel="next"` once the tag count passes its page size."""
+    first = a_page(["0.3.1", "0.3.2"], '</v2/yadgarhq/charts/yadgar/tags/list?last=0.3.2&n=2>; rel="next"')
+    registry = RecordingRegistry([FakeResponse({"token": "t"}), first, a_page(["0.3.3"])])
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    assert published_versions(pause=lambda seconds: None) == ["0.3.1", "0.3.2", "0.3.3"]
+    assert registry.urls[-1] == f"{GHCR}/v2/yadgarhq/charts/yadgar/tags/list?last=0.3.2&n=2", "a relative Link is resolved against the registry host"
+
+
+def test_an_absolute_next_link_is_followed_as_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    absolute = f'<{GHCR}/v2/yadgarhq/charts/yadgar/tags/list?last=0.3.2>; rel="next"'
+    registry = RecordingRegistry([FakeResponse({"token": "t"}), a_page(["0.3.1"], absolute), a_page(["0.3.2"])])
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    assert published_versions(pause=lambda seconds: None) == ["0.3.1", "0.3.2"]
+    assert registry.urls[-1] == f"{GHCR}/v2/yadgarhq/charts/yadgar/tags/list?last=0.3.2"
+
+
+def test_a_registry_that_pages_without_end_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page count is bounded: an endless chain of next links REFUSES, it never loops and never truncates."""
+    endless = [a_page(["0.0.1"], '</v2/yadgarhq/charts/yadgar/tags/list?last=x>; rel="next"') for _ in range(MAX_TAG_PAGES + 5)]
+    registry = RecordingRegistry([FakeResponse({"token": "t"}), *endless])
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    with pytest.raises(RegistryPagesExceeded, match=str(MAX_TAG_PAGES)):
+        published_versions(pause=lambda seconds: None)
+    assert registry.calls == 1 + MAX_TAG_PAGES, "one token request, then exactly the bounded number of pages"
 
 
 def test_the_registry_lists_the_published_parent() -> None:
