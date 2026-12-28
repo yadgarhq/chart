@@ -6520,6 +6520,10 @@ class RegistryPagesExceeded(Exception):
     """The tags list kept pointing at a next page past `MAX_TAG_PAGES`. Never retried, never truncated."""
 
 
+class RegistryLinkRefused(Exception):
+    """A next-page Link left `https://ghcr.io`. Refused so the bearer token never goes elsewhere; never retried."""
+
+
 def unanswered(error: BaseException) -> bool:
     """A transport fault (DNS, reset, timeout, 5xx) rather than an answer. PURE."""
     if isinstance(error, urllib.error.HTTPError):
@@ -6532,7 +6536,9 @@ def published_versions(repository: str = PARENT_REPOSITORY, pause=time.sleep) ->
 
     The list is paged: GHCR answers `Link: <...>; rel="next"` once the tag count passes its
     page size, whatever `n` asks for. Every page is read, at most `MAX_TAG_PAGES`; past that
-    it REFUSES with `RegistryPagesExceeded`. A relative Link resolves against the registry host.
+    it REFUSES with `RegistryPagesExceeded`. A relative Link resolves against the registry host,
+    and a Link whose origin is not exactly `https://ghcr.io` REFUSES with `RegistryLinkRefused`
+    before any request, so the bearer token is never sent to another host.
 
     A registry that does not answer is tried `REGISTRY_ATTEMPTS` times with a growing pause,
     then REFUSES with `RegistryUnreachable`. FAIL-CLOSED: never a skip and never an empty
@@ -6554,6 +6560,9 @@ def published_versions(repository: str = PARENT_REPOSITORY, pause=time.sleep) ->
                 if link is None:
                     return tags
                 url = urllib.parse.urljoin(f"{GHCR}/", link.group(1))
+                origin = urllib.parse.urlsplit(url)
+                if origin.scheme != "https" or origin.netloc != "ghcr.io":
+                    raise RegistryLinkRefused(f"{repository} next-page Link points at {url!r}, not https://ghcr.io; the token stays here")
             raise RegistryPagesExceeded(f"{repository} lists more than {MAX_TAG_PAGES} pages of tags; refusing to read on")
         except Exception as error:
             if not unanswered(error):
@@ -6745,6 +6754,26 @@ def test_an_absolute_next_link_is_followed_as_given(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(urllib.request, "urlopen", registry)
     assert published_versions(pause=lambda seconds: None) == ["0.3.1", "0.3.2"]
     assert registry.urls[-1] == f"{GHCR}/v2/yadgarhq/charts/yadgar/tags/list?last=0.3.2"
+
+
+def test_a_next_link_to_another_host_is_refused_and_never_gets_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bearer token goes to ghcr.io only: a Link to any other origin REFUSES, never retried."""
+    evil = '<https://evil.example/v2/yadgarhq/charts/yadgar/tags/list?last=0.3.2>; rel="next"'
+    registry = RecordingRegistry([FakeResponse({"token": "t"}), a_page(["0.3.1"], evil), a_page(["0.3.2"])])
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    with pytest.raises(RegistryLinkRefused, match=r"evil\.example"):
+        published_versions(pause=lambda seconds: None)
+    assert not any("evil.example" in url for url in registry.urls), "no request, and so no token, reached the other host"
+    assert registry.calls == 2, "refused at once: not retried"
+
+
+@pytest.mark.parametrize("link", ["http://ghcr.io/v2/x/tags/list", "https://ghcr.io.evil.example/v2/x", "https://user@evil.example/v2/x"])
+def test_a_next_link_off_the_exact_https_origin_is_refused(monkeypatch: pytest.MonkeyPatch, link: str) -> None:
+    registry = RecordingRegistry([FakeResponse({"token": "t"}), a_page(["0.3.1"], f'<{link}>; rel="next"')])
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    with pytest.raises(RegistryLinkRefused):
+        published_versions(pause=lambda seconds: None)
+    assert registry.calls == 2
 
 
 def test_a_registry_that_pages_without_end_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
