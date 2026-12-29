@@ -575,7 +575,18 @@ THE_CALLER_DATABASE_PAIRS = (
     ("agent-prompt", "agentPromptDb", "agent-prompt-db"),
     ("block", "blockDb", "block-db"),
     ("audit", "auditDb", "audit-db"),
+    ("heat", "heatDb", "heat-db"),
 )
+
+# A CALLER WHOSE OWN CHART TIES ANOTHER KEY TO ITS REQUEST TIMEOUT. heat 0.1.11
+# `templates/render-checks.yaml` refuses a `terminationGracePeriodSeconds` below
+# 5 (preStop) + 25 (drain) + 5 (exit margin) + `heatDb.requestTimeoutSeconds`,
+# because heat releases its lease in heat-db after the drain. Raising the request
+# timeout alone would make heat's chart refuse first, and the case would test
+# heat's check instead of the parent's.
+CALLER_COMPANION_KEYS = {
+    "heat": lambda request: f"  terminationGracePeriodSeconds: {35 + request}\n",
+}
 
 
 def chart_with_a_loosened_database_schema(destination: Path, database: str) -> Path:
@@ -601,7 +612,8 @@ def database_timeout_render(
     values = overlay(
         tmp_path / f"{name}.yaml",
         f"{caller}:\n  {dial}:\n    requestTimeoutSeconds: {request}\n"
-        f"{database}:\n  database:\n    acquireTimeoutSeconds: {acquire}\n",
+        + CALLER_COMPANION_KEYS.get(caller, lambda request: "")(request)
+        + f"{database}:\n  database:\n    acquireTimeoutSeconds: {acquire}\n",
     )
     return helm(
         "template",

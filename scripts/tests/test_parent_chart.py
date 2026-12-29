@@ -168,13 +168,21 @@ CHART = REPO / "chart"
 # each: Deployment, Service and PodDisruptionBudget 15 -> 17, ServiceAccount
 # 16 -> 18, 68 -> 76 objects. Their NetworkPolicies are off by default.
 # Measured 2026-12-28 on helm 4.3.3.
+#
+# background P13 MOVED IT (K-8 expand): `heat` and `heat-db`. `heat-db` adds
+# the same four objects as every `-db`; `heat` adds a Deployment, a
+# ServiceAccount and a PodDisruptionBudget and NO Service (it serves gRPC
+# health and metrics only, and nothing dials it). Deployment and
+# PodDisruptionBudget 17 -> 19, Service 17 -> 18, ServiceAccount 18 -> 20,
+# 76 -> 83 objects. Their NetworkPolicies are off by default. Measured
+# 2026-12-29 on helm 3.18.4.
 EXPECTED = {
     "ConfigMap": 4,
-    "Deployment": 17,
+    "Deployment": 19,
     "Job": 1,
-    "Service": 17,
-    "ServiceAccount": 18,
-    "PodDisruptionBudget": 17,
+    "Service": 18,
+    "ServiceAccount": 20,
+    "PodDisruptionBudget": 19,
     "HTTPRoute": 1,
     "NetworkPolicy": 1,
 }
@@ -391,31 +399,43 @@ API_VERSIONS = tuple(
 # Deployment 16 -> 18, Service 18 -> 20, ServiceAccount 19 -> 21,
 # PodDisruptionBudget 16 -> 18, ScaledObject 15 -> 17, MariaDB 6 -> 7,
 # 148 -> 162 objects. Measured 2026-12-28 on helm 4.3.3.
+#
+# background P13 MOVED IT (K-8 expand; yadgarhq/docs
+# plans/the-background-modules.md, yaadgaar #1048). `platform` 0.3.4
+# (platform#135) adds three leaves (`heat-db-tls`, `heat-tls`,
+# `heat-client-tls`): Certificate 30 -> 33. `heat-db` adds a Deployment, a
+# Service, a ServiceAccount, a PodDisruptionBudget, a ScaledObject and its
+# MariaDB CR. `heat` adds a Deployment, a ServiceAccount and a
+# PodDisruptionBudget: no Service (nothing dials it) and no ScaledObject (two
+# replicas and a lease, ADR-1842). Deployment 18 -> 20, Service 20 -> 21,
+# ServiceAccount 21 -> 23, PodDisruptionBudget 18 -> 20, ScaledObject
+# 17 -> 18, MariaDB 7 -> 8, 162 -> 174 objects. Measured 2026-12-29 on helm
+# 3.18.4.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
-    "Certificate": 30,
+    "Certificate": 33,
     "Cluster": 1,
     "ConfigMap": 5,
     "Database": 1,
-    "Deployment": 18,
+    "Deployment": 20,
     "EnvoyProxy": 1,
     "Gateway": 1,
     "GatewayClass": 1,
     "HTTPRoute": 1,
     "Issuer": 2,
     "Job": 5,
-    "MariaDB": 7,
+    "MariaDB": 8,
     "NetworkPolicy": 4,
-    "PodDisruptionBudget": 18,
+    "PodDisruptionBudget": 20,
     "Role": 3,
     "RoleBinding": 3,
-    "ScaledObject": 17,
-    "Service": 20,
-    "ServiceAccount": 21,
+    "ScaledObject": 18,
+    "Service": 21,
+    "ServiceAccount": 23,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 162
+ADOPTER_OBJECTS = 174
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -487,16 +507,16 @@ OBJECTS_PER_PROBE_JOB = 4
 # DISTINCT and six hours from its neighbour, so at most one service restarts per
 # renewal instant.
 #
-# THIRTY OBJECTS AND TWENTY-NINE VALUES since audit P7's `platform` 0.3.2 added
-# the three audit leaves on `876h`, `882h` and `888h` (twenty-seven and
-# twenty-six before it, from P7's six agent-prompt and block leaves on `840h` to
-# `870h`), and the
+# THIRTY-THREE OBJECTS AND THIRTY-TWO VALUES since background P13's `platform`
+# 0.3.4 added the three heat leaves on `894h`, `900h` and `906h` (thirty and
+# twenty-nine before it, from audit P7's three audit leaves on `876h`, `882h`
+# and `888h`), and the
 # difference is exactly one object
 # contributing no rung: the CA root. It carries a `renewBefore` of its own — one
 # year against a ten-year duration — and nothing mounts it as a serving or client
 # credential, so its renewal re-signs with the same key rather than restarting a
 # service. The set is scoped to the Certificates that are not `isCA`.
-CERTIFICATES_AT_R5 = 30
+CERTIFICATES_AT_R5 = 33
 LADDER = {
     "720h",
     "726h",
@@ -532,6 +552,10 @@ LADDER = {
     "876h",
     "882h",
     "888h",
+    # background P13: `heat-db-tls`, `heat-tls` and `heat-client-tls`.
+    "894h",
+    "900h",
+    "906h",
 }
 
 # THE PROBE/TOGGLE PAIRS, AND WHY THIS RENDER IS WHERE THEY BECOME ASSERTABLE.
@@ -904,6 +928,11 @@ audit:
   autoscaling:
     enabled: false
 audit-db:
+  autoscaling:
+    enabled: false
+  database:
+    create: false
+heat-db:
   autoscaling:
     enabled: false
   database:
@@ -1436,15 +1465,18 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Nineteen `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled` and seventeen `autoscaling.enabled`
-# (the expand steps of tag P6, memory P8, P7 and audit P7 stated the pairs' `tls.enabled`
-# here too; their contract steps moved them to the adopter sources) — and sixteen `create`:
-# eight in `platform` and one `database.create` in each of the eight `-db`
-# charts. Asserted as equalities rather than floors, because a key that
-# stops being read is exactly the way this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 19
-CREATE_KEYS_IN_THE_PARENTS_VALUES = 16
+# and a bare cluster declares nothing. Twenty-five `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled`, eighteen `autoscaling.enabled`,
+# and the heat pair's five, stated only for background P13's K-8 expand step:
+# `heat.tls`, `heat.memory.tls`, `heat.heatDb`, `heat.heatDb.tls` and
+# `heat-db.tls` (the expand steps of tag P6, memory P8, P7 and audit P7 stated
+# their pairs' `tls.enabled` here too; their contract steps moved them to the
+# adopter sources) — and seventeen `create`: eight in `platform` and one
+# `database.create` in each of the nine `-db` charts. Asserted as equalities
+# rather than floors, because a key that stops being read is exactly the way
+# this gate goes green over nothing.
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 25
+CREATE_KEYS_IN_THE_PARENTS_VALUES = 17
 
 
 def merged(base: dict, over: dict) -> dict:
@@ -2070,7 +2102,7 @@ def test_an_object_added_to_the_platform_layer_reddens_the_object_set_gate(tmp_p
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 894h\n",
+        "        renewBefore: 912h\n",
     )
     documents = adopter_render("-f", str(values))
     assert len(documents) == ADOPTER_OBJECTS + 1, (
@@ -2231,7 +2263,7 @@ def test_dropping_the_second_preflight_probe_reddens_the_hook_job_and_triple_gat
         "Job": 4,
         "Role": 2,
         "RoleBinding": 2,
-        "ServiceAccount": 20,
+        "ServiceAccount": 22,
     }, (
         f"the flip's kind-level census is {dict(kinds(documents))} and this test "
         f"expects the decomposition its own docstring names: one Job, one Role, "
@@ -2663,6 +2695,20 @@ GRPC_ENFORCE_WITHOUT_PRESENTER_CASES = [
         ['audit-db.tls.clientAuth is "required"', "audit.auditDb.tls.enabled is false"],
         id="audit-db-from-audit",
     ),
+    # background P13 (K-8 expand): `heat-db` admits `heat` alone, and `heat` is
+    # memory's second caller (ADR-1834, `AdjustHeat` and `ListHeatTargets`). No
+    # `heat` case: nothing calls `heat` over gRPC (it renders no Service).
+    pytest.param(
+        "heat-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: heat-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "heat:\n  heatDb:\n    tls:\n      enabled: false\n",
+        ['heat-db.tls.clientAuth is "required"', "heat.heatDb.tls.enabled is false"],
+        id="heat-db-from-heat",
+    ),
+    pytest.param(
+        "heat:\n  memory:\n    tls:\n      enabled: false\n",
+        ['memory.tls.clientAuth is "required"', "heat.memory.tls.enabled is false"],
+        id="memory-from-heat",
+    ),
 ]
 
 
@@ -2944,6 +2990,19 @@ GRPC_CLIENT_SECRET_TYPO_CASES = [
         "audti-client-tls",
         id="audit-to-audit-db",
     ),
+    # background P13: heat presents one leaf, `heat-client-tls`, on both its dials.
+    pytest.param(
+        "heat.memory.tls.clientCertSecret",
+        "heat:\n  memory:\n    tls:\n      clientCertSecret: haet-client-tls\n",
+        "haet-client-tls",
+        id="heat-to-memory",
+    ),
+    pytest.param(
+        "heat.heatDb.tls.clientCertSecret",
+        "heat:\n  heatDb:\n    tls:\n      clientCertSecret: haet-client-tls\n",
+        "haet-client-tls",
+        id="heat-to-heat-db",
+    ),
     # THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the parent
     # defaults it to `seeder-client-tls`, which `platform` 0.2.6 issues, and a
     # typo there is a Secret cert-manager never creates.
@@ -3156,6 +3215,21 @@ CLIENT_LEAF_WRONG_CN_CASES = [
         "iam-client-tls", "iam-caller", "audit-caller",
         id="audit-db-refuses-iams-leaf",
     ),
+    # background P13: memory admits only `heat-caller` on `AdjustHeat` and
+    # `ListHeatTargets` (memory `src/service/caller.rs` `HEAT_CALLER`), and
+    # heat-db admits only `heat-caller` (heat-db `src/service.rs` `HEAT_CALLER`).
+    pytest.param(
+        "heat.memory.tls.clientCertSecret",
+        "heat:\n  memory:\n    tls:\n      clientCertSecret: memory-client-tls\n",
+        "memory-client-tls", "memory-caller", "heat-caller",
+        id="memory-refuses-memorys-leaf-from-heat",
+    ),
+    pytest.param(
+        "heat.heatDb.tls.clientCertSecret",
+        "heat:\n  heatDb:\n    tls:\n      clientCertSecret: audit-client-tls\n",
+        "audit-client-tls", "audit-caller", "heat-caller",
+        id="heat-db-refuses-audits-leaf",
+    ),
     pytest.param(
         "block.blockDb.tls.clientCertSecret",
         "block:\n  blockDb:\n    tls:\n      clientCertSecret: task-client-tls\n",
@@ -3259,7 +3333,7 @@ def test_a_leaf_under_another_name_with_the_admitted_common_name_renders(tmp_pat
     values = overlay(
         tmp_path / "audit-leaf-under-another-name.yaml",
         "platform:\n  certificates:\n    leaves:\n      my-audit-leaf:\n        commonName: audit-caller\n"
-        "        usages: [client auth, digital signature]\n        renewBefore: 894h\n"
+        "        usages: [client auth, digital signature]\n        renewBefore: 912h\n"
         "audit:\n  auditDb:\n    tls:\n      clientCertSecret: my-audit-leaf\n",
     )
     documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
@@ -3281,6 +3355,94 @@ def test_iams_nats_client_leaf_is_not_held_to_a_common_name(tmp_path: Path) -> N
     )
     documents = render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
     assert documents
+
+
+# ── review of chart#161, F1: heat's own opt-in Certificate under this parent ──
+#
+# `heat.clientCertificate.create: true` renders a Certificate for `heat-caller`
+# whose Secret is `heat.clientCertificate.secretName`. heat writes that Secret and
+# never mounts it, and the keys heat does mount must name platform leaves, so the
+# Secret is either dead (its own name) or a collision with a Secret the platform
+# writes. Each row rendered at exit 0 before the clause: `gateway-client-tls`
+# would make the internet-facing gateway present `heat-caller`, and the internal
+# CA's Secret would break every leaf.
+HEAT_OWN_CERTIFICATE_REFUSAL = "heat.clientCertificate.create is true while platform.certificates.leaves issues"
+HEAT_OWN_CERTIFICATE_SECRETS = [
+    pytest.param("gateway-client-tls", id="overwrites-the-gateways-leaf"),
+    pytest.param("yadgar-internal-ca", id="overwrites-the-internal-ca"),
+    pytest.param("memory-tls", id="overwrites-memorys-serving-leaf"),
+    pytest.param("heat-client-tls", id="overwrites-heats-platform-leaf"),
+    pytest.param("heat-caller-tls", id="the-charts-default-a-dead-secret"),
+]
+
+
+@pytest.mark.parametrize("secret_name", HEAT_OWN_CERTIFICATE_SECRETS)
+def test_heats_own_certificate_is_refused_while_the_platform_issues_leaves(tmp_path: Path, secret_name: str) -> None:
+    """F1: the toggle is refused outright, whatever Secret it would write."""
+    values = overlay(
+        tmp_path / "heat-own-certificate.yaml",
+        "heat:\n  clientCertificate:\n    create: true\n"
+        f"    secretName: {secret_name}\n"
+        "    issuerRef:\n      name: yadgar-internal-ca\n      kind: Issuer\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout[:500]
+    assert HEAT_OWN_CERTIFICATE_REFUSAL in result.stderr, result.stderr
+    assert f'writing the Secret "{secret_name}"' in result.stderr, result.stderr
+
+
+# ── delta review of chart#161: the same toggle with `platform.certificates.create: false` ──
+#
+# A legitimate posture (heat's own Certificate exists for an install with no
+# platform leaf for heat), so the toggle renders. But `internalCA.create` and the
+# edge leaf still render, and before this check both names below rendered at
+# exit 0 with two Certificates writing one Secret.
+HEAT_OWN_SECRET_COLLISION = "a Secret the platform layer already writes"
+
+
+def heat_own_certificate_without_platform_leaves(tmp_path: Path, secret_name: str) -> subprocess.CompletedProcess[str]:
+    values = overlay(
+        tmp_path / "heat-own-certificate-no-platform-leaves.yaml",
+        "platform:\n  certificates:\n    create: false\n"
+        "heat:\n  clientCertificate:\n    create: true\n"
+        f"    secretName: {secret_name}\n"
+        "    issuerRef:\n      name: yadgar-internal-ca\n      kind: Issuer\n",
+    )
+    return helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+
+
+@pytest.mark.parametrize("secret_name", ["yadgar-internal-ca", "gateway-tls"])
+def test_heats_own_certificate_may_not_write_the_ca_or_the_edge_secret(tmp_path: Path, secret_name: str) -> None:
+    result = heat_own_certificate_without_platform_leaves(tmp_path, secret_name)
+    assert result.returncode != 0, result.stdout[:500]
+    assert HEAT_OWN_SECRET_COLLISION in result.stderr, result.stderr
+    assert f'heat.clientCertificate.secretName is "{secret_name}"' in result.stderr, result.stderr
+
+
+def test_heats_own_certificate_renders_without_platform_leaves(tmp_path: Path) -> None:
+    """The bring-your-own posture: no platform leaves, heat's own Secret name."""
+    result = heat_own_certificate_without_platform_leaves(tmp_path, "heat-caller-tls")
+    assert result.returncode == 0, result.stderr
+    documents = [d for d in yaml.safe_load_all(result.stdout) if isinstance(d, dict)]
+    assert any(
+        d.get("kind") == "Certificate" and (d.get("spec") or {}).get("secretName") == "heat-caller-tls" for d in documents
+    ), "heat's own Certificate did not render, so this case proves nothing"
+
+
+# ── review of chart#161, F2: the heat-db presenter clause reads `heat.heatDb.enabled` ──
+#
+# With the lease store off, heat never dials heat-db, so a verifying heat-db with
+# no presenting heat is not a refusal. The overlay also turns heat's heat-db TLS
+# off, so the clause's own `tls.enabled` arm WOULD fire without the gate.
+def test_a_verifying_heat_db_renders_while_heat_does_not_dial_it(tmp_path: Path) -> None:
+    values = overlay(
+        tmp_path / "heat-db-verifies-heat-db-off.yaml",
+        "heat-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: heat-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "heat:\n  heatDb:\n    enabled: false\n    tls:\n      enabled: false\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode == 0, result.stderr
+    assert "heat-db.tls.clientAuth is" not in result.stderr, result.stderr
 
 
 # memory's THIRD dial (review of chart#152): `memory.queue.tls.clientCertSecret`.
@@ -3401,6 +3563,16 @@ GRPC_SERVER_CLIENT_CA_SECRET_KEYS = [
         "audit-db.tls.clientCaSecret",
         "audit-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
         id="audit-db",
+    ),
+    pytest.param(
+        "heat.tls.clientCaSecret",
+        "heat:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="heat",
+    ),
+    pytest.param(
+        "heat-db.tls.clientCaSecret",
+        "heat-db:\n  tls:\n    clientCaSecret: %s\n    clientCaSecretKey: ca.crt\n",
+        id="heat-db",
     ),
 ]
 
@@ -4017,13 +4189,13 @@ def test_a_sixteenth_certificate_reddens_the_ladder_gate(tmp_path: Path) -> None
         "        commonName: extra\n"
         "        clusterLocalNames: true\n"
         "        usages: [server auth, digital signature]\n"
-        "        renewBefore: 894h\n",
+        "        renewBefore: 912h\n",
     )
     failures = ladder_failures(
         adopter_render("-f", str(values)), CERTIFICATES_AT_R5, LADDER
     )
     assert failures, "an extra Certificate did not redden the ladder gate"
-    assert "expected 30 Certificate objects, found 31" in "\n".join(failures), failures
+    assert "expected 33 Certificate objects, found 34" in "\n".join(failures), failures
 
 
 def test_two_leaves_sharing_a_rung_redden_the_ladder_gate(tmp_path: Path) -> None:
@@ -4083,6 +4255,7 @@ AUTOSCALING_MODULES = (
     "agent-prompt-db",
     "audit",
     "audit-db",
+    "heat-db",
     "block",
     "block-db",
     "gateway",
@@ -4097,7 +4270,17 @@ AUTOSCALING_MODULES = (
     "task",
     "task-db",
 )
-DATABASE_MODULES = ("agent-prompt-db", "audit-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
+DATABASE_MODULES = (
+    "agent-prompt-db",
+    "audit-db",
+    "block-db",
+    "heat-db",
+    "iam-db",
+    "memory-db",
+    "project-db",
+    "tag-db",
+    "task-db",
+)
 
 
 # THE OFF END OF EACH PAIR. It moves BOTH members, which is what makes it the
@@ -4153,7 +4336,7 @@ def prometheus_address_failures(documents: list[dict]) -> list[str]:
     }
     failures = []
     if sorted(queried) != sorted(AUTOSCALING_MODULES):
-        failures.append(f"ScaledObjects render for {sorted(queried)}, not the seventeen modules")
+        failures.append(f"ScaledObjects render for {sorted(queried)}, not the eighteen modules")
     failures += [
         f"`{name}` queries {addresses} and the preflight probes {probed}"
         for name, addresses in sorted(queried.items())
@@ -6233,7 +6416,9 @@ def duplicated_names(declared: list[tuple[str, str]]) -> dict[str, list[str]]:
     return {name: where for name, where in places.items() if len(where) > 1}
 
 
-@pytest.mark.parametrize("module", ["task-db", "iam-db", "project-db", "tag-db", "agent-prompt-db", "block-db", "audit-db"])
+@pytest.mark.parametrize(
+    "module", ["task-db", "iam-db", "project-db", "tag-db", "agent-prompt-db", "block-db", "audit-db", "heat-db"]
+)
 def test_one_modules_create_toggle_aborts_the_whole_parent_render_and_names_the_module(
     module: str, tmp_path: Path
 ) -> None:
@@ -9390,7 +9575,7 @@ AVAILABILITY_KEYS = (
     ("topologySpread", "whenUnsatisfiable"),
     ("topologySpread", "topologyKey"),
 )
-DB_CHARTS = ("agent-prompt-db", "audit-db", "block-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
+DB_CHARTS = ("agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "memory-db", "project-db", "tag-db", "task-db")
 
 
 def vendored_values(module: str) -> dict:

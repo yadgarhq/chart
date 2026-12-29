@@ -626,6 +626,39 @@ audit-db:
     clientCaSecret: audit-db-tls
     clientCaSecretKey: ca.crt
 
+# THE HEAT PAIR (background P13, K-8 EXPAND). The same keys and values
+# `chart/values.yaml` states for this step, and the same reason: the two example
+# Applications pin a published parent with neither module, so the live posture
+# (`"required"`, each server's own leaf as its client CA) arrives here with the
+# contract step. heat presents `heat-client-tls` (CN `heat-caller`) on both of
+# its dials by its chart's default. Each pair moves together:
+#
+#   heat.memory.tls.enabled  + memory.tls.enabled    (heat → memory)
+#   heat.heatDb.tls.enabled  + heat-db.tls.enabled   (heat → heat-db)
+#
+# `heat` has no `autoscaling` key: it runs two replicas and a lease (ADR-1842).
+heat:
+  decay:
+    factor: 0.988
+  tls:
+    enabled: true
+    clientAuth: "off"
+  memory:
+    tls:
+      enabled: true
+  heatDb:
+    enabled: true
+    tls:
+      enabled: true
+heat-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+
 # THE D35 SEEDER, which writes your organisation's project registry through
 # `project` as one Argo-synced Job (plans/the-d35-seeder.md). These two names are
 # the chart's defaults and the Secrets `platform` mints: `project-tls` verifies
