@@ -3391,6 +3391,44 @@ def test_heats_own_certificate_is_refused_while_the_platform_issues_leaves(tmp_p
     assert f'writing the Secret "{secret_name}"' in result.stderr, result.stderr
 
 
+# ── delta review of chart#161: the same toggle with `platform.certificates.create: false` ──
+#
+# A legitimate posture (heat's own Certificate exists for an install with no
+# platform leaf for heat), so the toggle renders. But `internalCA.create` and the
+# edge leaf still render, and before this check both names below rendered at
+# exit 0 with two Certificates writing one Secret.
+HEAT_OWN_SECRET_COLLISION = "a Secret the platform layer already writes"
+
+
+def heat_own_certificate_without_platform_leaves(tmp_path: Path, secret_name: str) -> subprocess.CompletedProcess[str]:
+    values = overlay(
+        tmp_path / "heat-own-certificate-no-platform-leaves.yaml",
+        "platform:\n  certificates:\n    create: false\n"
+        "heat:\n  clientCertificate:\n    create: true\n"
+        f"    secretName: {secret_name}\n"
+        "    issuerRef:\n      name: yadgar-internal-ca\n      kind: Issuer\n",
+    )
+    return helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+
+
+@pytest.mark.parametrize("secret_name", ["yadgar-internal-ca", "gateway-tls"])
+def test_heats_own_certificate_may_not_write_the_ca_or_the_edge_secret(tmp_path: Path, secret_name: str) -> None:
+    result = heat_own_certificate_without_platform_leaves(tmp_path, secret_name)
+    assert result.returncode != 0, result.stdout[:500]
+    assert HEAT_OWN_SECRET_COLLISION in result.stderr, result.stderr
+    assert f'heat.clientCertificate.secretName is "{secret_name}"' in result.stderr, result.stderr
+
+
+def test_heats_own_certificate_renders_without_platform_leaves(tmp_path: Path) -> None:
+    """The bring-your-own posture: no platform leaves, heat's own Secret name."""
+    result = heat_own_certificate_without_platform_leaves(tmp_path, "heat-caller-tls")
+    assert result.returncode == 0, result.stderr
+    documents = [d for d in yaml.safe_load_all(result.stdout) if isinstance(d, dict)]
+    assert any(
+        d.get("kind") == "Certificate" and (d.get("spec") or {}).get("secretName") == "heat-caller-tls" for d in documents
+    ), "heat's own Certificate did not render, so this case proves nothing"
+
+
 # ── review of chart#161, F2: the heat-db presenter clause reads `heat.heatDb.enabled` ──
 #
 # With the lease store off, heat never dials heat-db, so a verifying heat-db with

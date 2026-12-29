@@ -676,6 +676,34 @@ the CA's private key. The GENERIC not-a-leaf check, below, still needs
 read `leaves` at all, so it does not need it.
 */}}
 {{- $internalCaName := default "yadgar-internal-ca" (default dict $platformValues.internalCA).name -}}
+{{/*
+HEAT'S OWN CERTIFICATE MAY NOT WRITE A SECRET THE PLATFORM MINTS OUTSIDE ITS
+LEAVES (delta review of chart#161). This sits OUTSIDE `certificates.create`, by
+the convention stated just above: `platform.certificates.create: false` with
+`internalCA.create` still true is a legitimate posture, and heat's own
+`values.yaml` says its opt-in Certificate exists for an install with no
+platform leaf for heat. So `heat.clientCertificate.create: true` is allowed
+here, and only two names are refused: `platform.internalCA.name` (two
+Certificates would write the CA's own Secret, private key included, and every
+leaf would break) and `platform.edgeTLS.name`, the edge leaf's Secret (heat's
+`heat-caller` leaf would replace the certificate the edge serves). Both names
+are read from the platform values, never as literals. Inside
+`certificates.create` the clause further down refuses the toggle outright.
+*/}}
+{{- $heatOwnCreateRaw := (default dict (default dict (default dict .Subcharts.heat).Values).clientCertificate).create -}}
+{{- if and (kindIs "bool" $heatOwnCreateRaw) $heatOwnCreateRaw -}}
+{{- $heatOwnName := default "" (default dict (default dict (default dict .Subcharts.heat).Values).clientCertificate).secretName -}}
+{{- $edgeTlsName := default "" (default dict $platformValues.edgeTLS).name -}}
+{{- if and $heatOwnName (or (eq $heatOwnName $internalCaName) (and $edgeTlsName (eq $heatOwnName $edgeTlsName))) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "heat.clientCertificate.secretName is %q, a Secret the platform layer already writes: "
+      "platform.internalCA.name is %q and platform.edgeTLS.name is %q. heat's own Certificate "
+      "(heat.clientCertificate.create true) would write its heat-caller leaf into that Secret, "
+      "breaking the internal CA or replacing the edge certificate. Name a Secret of heat's own, "
+      "such as the chart default heat-caller-tls."))
+      $heatOwnName $internalCaName $edgeTlsName) -}}
+{{- end -}}
+{{- end -}}
 {{- $clientCaSecrets := list -}}
 {{- $iamClientCa := default "" (default dict (default dict (default dict .Subcharts.iam).Values).tls).clientCaSecret -}}
 {{- if $iamClientCa -}}
