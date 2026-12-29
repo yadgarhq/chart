@@ -3479,6 +3479,22 @@ def test_heats_own_certificate_may_not_write_a_bootstrap_or_operator_minted_secr
     assert_heat_own_secret_refused(tmp_path, secret_name)
 
 
+def test_a_mariadb_host_ending_in_rw_still_has_its_tls_secrets_refused(tmp_path: Path) -> None:
+    """H1: the render checks allow a MariaDB host ending `-rw`, and mariadb-operator still mints its four TLS Secrets."""
+    values = overlay(
+        tmp_path / "heat-own-certificate-rw-mariadb-host.yaml",
+        "platform:\n  certificates:\n    create: false\n"
+        "iam-db:\n  database:\n    host: iam-db-rw\n"
+        "heat:\n  clientCertificate:\n    create: true\n"
+        "    secretName: iam-db-rw-server-cert\n"
+        "    issuerRef:\n      name: yadgar-internal-ca\n      kind: Issuer\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout[:500]
+    assert HEAT_OWN_MINTED_REFUSAL in result.stderr, result.stderr
+    assert 'heat.clientCertificate.secretName is "iam-db-rw-server-cert"' in result.stderr, result.stderr
+
+
 def test_the_parents_refused_list_covers_every_secret_the_bootstrap_job_posts(
     adopter: list[dict], tmp_path: Path
 ) -> None:
