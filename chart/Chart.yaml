@@ -108,7 +108,7 @@ dependencies:
     version: 0.1.5
     repository: oci://ghcr.io/yadgarhq/charts
   - name: block-db
-    version: 0.2.3
+    version: 0.2.6
     repository: oci://ghcr.io/yadgarhq/charts
   - name: audit
     version: 0.1.5
