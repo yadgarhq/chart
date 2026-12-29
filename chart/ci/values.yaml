@@ -232,6 +232,21 @@ audit-db:
   tls:
     enabled: true
     clientAuth: "off"
+heat:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  memory:
+    tls:
+      enabled: true
+  heatDb:
+    enabled: true
+    tls:
+      enabled: true
+heat-db:
+  tls:
+    enabled: true
+    clientAuth: "off"
 platform:
   nats:
     tls:

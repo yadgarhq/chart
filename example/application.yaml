@@ -392,6 +392,29 @@ spec:
             clientAuth: "required"
             clientCaSecret: audit-db-tls
             clientCaSecretKey: ca.crt
+        heat:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: heat-tls
+            clientCaSecretKey: ca.crt
+          memory:
+            tls:
+              enabled: true
+              clientCertSecret: heat-client-tls
+          heatDb:
+            enabled: true
+            tls:
+              enabled: true
+              clientCertSecret: heat-client-tls
+        heat-db:
+          tls:
+            enabled: true
+            # ledger 1616: required, as on the live estate. See iam's comment above.
+            clientAuth: "required"
+            clientCaSecret: heat-db-tls
+            clientCaSecretKey: ca.crt
         # THE SEEDER'S REGISTRY: replace the placeholder `acme` declaration with
         # your own organisation's roots and projects. See `values.yaml` beside
         # this file for the rules. Replace before the first sync. If the

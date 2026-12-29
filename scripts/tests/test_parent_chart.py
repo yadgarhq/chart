@@ -1465,17 +1465,15 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Twenty-five `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled`, eighteen `autoscaling.enabled`,
-# and the heat pair's five, stated only for background P13's K-8 expand step:
-# `heat.tls`, `heat.memory.tls`, `heat.heatDb`, `heat.heatDb.tls` and
-# `heat-db.tls` (the expand steps of tag P6, memory P8, P7 and audit P7 stated
-# their pairs' `tls.enabled` here too; their contract steps moved them to the
-# adopter sources) — and seventeen `create`: eight in `platform` and one
+# and a bare cluster declares nothing. Twenty `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled` and eighteen `autoscaling.enabled`
+# (the expand steps of tag P6, memory P8, P7, audit P7 and background P13 stated
+# their pairs' `tls.enabled` here too, and P13 heat's `heatDb.enabled`; their
+# contract steps moved them to the adopter sources) — and seventeen `create`: eight in `platform` and one
 # `database.create` in each of the nine `-db` charts. Asserted as equalities
 # rather than floors, because a key that stops being read is exactly the way
 # this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 25
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 20
 CREATE_KEYS_IN_THE_PARENTS_VALUES = 17
 
 
@@ -6210,6 +6208,25 @@ ADOPTER_ONLY_KEYS = {
     # review F2's untested residue. The parent must not write them.
     "block-db.retention.tombstoneDays",
     "block-db.retention.claimDays",
+    # BACKGROUND P13, K-8's CONTRACT STEP (chart#161 was the expand; yaadgaar
+    # #1048 step 5): the heat pair's switches, modes, authorities and client
+    # leaves, and heat's `heatDb.enabled` dial, move here from
+    # `chart/values.yaml`, as for P7 and audit P7. `heat.decay.factor` stays in
+    # the parent's defaults: `yadgarhq/argocd` does not state it yet, so an
+    # auto-pin of a parent without it would render heat with no factor.
+    "heat.tls.enabled",
+    "heat.memory.tls.enabled",
+    "heat.heatDb.enabled",
+    "heat.heatDb.tls.enabled",
+    "heat-db.tls.enabled",
+    "heat.tls.clientAuth",
+    "heat-db.tls.clientAuth",
+    "heat.tls.clientCaSecret",
+    "heat.tls.clientCaSecretKey",
+    "heat-db.tls.clientCaSecret",
+    "heat-db.tls.clientCaSecretKey",
+    "heat.memory.tls.clientCertSecret",
+    "heat.heatDb.tls.clientCertSecret",
 }
 
 # THE KEYS `chart/values.yaml` STATES AND THE EXAMPLE DOES NOT. `gateway.gateway.enabled`
@@ -7819,7 +7836,7 @@ assert len(NATS_VALKEY_TLS_KEYS) == 9, sorted(NATS_VALKEY_TLS_KEYS)  # the eight
 TLS_CLIENT_AUTH_KEYS = {
     key for key in ADOPTER_ONLY_KEYS if key.endswith(".tls.clientAuth")
 } - NATS_VALKEY_TLS_KEYS
-assert len(TLS_CLIENT_AUTH_KEYS) == 16, sorted(TLS_CLIENT_AUTH_KEYS)  # the six gRPC servers' own, the tag pair's two (tag P6), the memory pair's two (memory P8) and the agent-prompt, block and audit pairs' six (P7)
+assert len(TLS_CLIENT_AUTH_KEYS) == 18, sorted(TLS_CLIENT_AUTH_KEYS)  # the six gRPC servers' own, the tag pair's two (tag P6), the memory pair's two (memory P8), the agent-prompt, block and audit pairs' six (P7) and the heat pair's two (P13)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (ADR-0857's fixture
 # step for the seeder): the five `seeder.registry` leaves (three until team
@@ -7839,7 +7856,7 @@ MTLS_POSTURE_KEYS = {
     for key in ADOPTER_ONLY_KEYS
     if key.endswith((".tls.clientCaSecret", ".tls.clientCaSecretKey", ".tls.clientCertSecret", ".clientCertificate.secret"))
 }
-assert len(MTLS_POSTURE_KEYS) == 42, sorted(MTLS_POSTURE_KEYS)  # sixteen, the tag pair's five (tag P6), the memory pair's six (memory P8) and fifteen for the agent-prompt, block and audit pairs (P7)
+assert len(MTLS_POSTURE_KEYS) == 48, sorted(MTLS_POSTURE_KEYS)  # sixteen, the tag pair's five (tag P6), the memory pair's six (memory P8), fifteen for the agent-prompt, block and audit pairs (P7) and six for the heat pair (P13)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (tag S8, K-8's
 # "fixture" step): `gateway.tag.tls.enabled`, which `gateway` 0.17.1 declares
@@ -7894,6 +7911,14 @@ assert RETENTION_KEYS == {
     "block-db.retention.claimDays",
 }, sorted(RETENTION_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background P13, K-8's
+# contract step): heat's dial to `heat-db`, which `heat` 0.1.11 requires with
+# no chart default. Not a TLS key, so `TLS_SWITCHES` subtracts it for
+# `RETENTION_KEYS`' reason; its own gate is
+# `test_heats_heat_db_dial_is_on_in_every_adopter_source`.
+HEAT_DIAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("heat.heatDb.") and ".tls." not in key}
+assert HEAT_DIAL_KEYS == {"heat.heatDb.enabled"}, sorted(HEAT_DIAL_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
 # exception list `default_disagreements` walks past (the two edge-issuer keys,
 # the NATS/valkey keys above, the `clientAuth` keys above, the five seeder
@@ -7903,8 +7928,8 @@ assert RETENTION_KEYS == {
 TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS
-assert len(TLS_SWITCHES) == 28, sorted(TLS_SWITCHES)  # ruling 11's twelve, the tag pair's three (tag P6), the memory pair's four (memory P8) and nine for the agent-prompt, block and audit pairs (P7)
+} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS - HEAT_DIAL_KEYS
+assert len(TLS_SWITCHES) == 32, sorted(TLS_SWITCHES)  # ruling 11's twelve, the tag pair's three (tag P6), the memory pair's four (memory P8), nine for the agent-prompt, block and audit pairs (P7) and four for the heat pair (P13)
 
 
 def test_the_tag_tls_switch_is_true_in_every_adopter_source() -> None:
@@ -8010,8 +8035,8 @@ def test_the_tls_key_sets_keep_their_pinned_sizes() -> None:
     definition say what each count is made of.
     """
     assert len(NATS_VALKEY_TLS_KEYS) == 9, sorted(NATS_VALKEY_TLS_KEYS)
-    assert len(TLS_CLIENT_AUTH_KEYS) == 16, sorted(TLS_CLIENT_AUTH_KEYS)
-    assert len(TLS_SWITCHES) == 28, sorted(TLS_SWITCHES)
+    assert len(TLS_CLIENT_AUTH_KEYS) == 18, sorted(TLS_CLIENT_AUTH_KEYS)
+    assert len(TLS_SWITCHES) == 32, sorted(TLS_SWITCHES)
 
 
 def tls_switches_of(values: dict) -> dict[str, object]:
@@ -8039,6 +8064,20 @@ def test_the_tls_switches_agree_across_every_adopter_source() -> None:
     # carry iam 0.13.0 and iam-db 0.11.0, so `chart/ci/values.yaml` states both
     # listeners at TLS on again, and all the switches agree in every source.
     assert len({frozenset(switches.items()) for switches in stated.values()}) == 1, stated
+
+
+def test_heats_heat_db_dial_is_on_in_every_adopter_source() -> None:
+    """Background P13, K-8's contract step: `heat.heatDb.enabled` is the adopter's
+    (`HEAT_DIAL_KEYS`), and every adopter source states it `true`, as
+    `yadgarhq/argocd` does. The parent ships `heat-db`, so heat dials it."""
+    sources = {
+        "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
+        "chart/ci/values.yaml": yaml.safe_load(EXPLICIT_TLS.read_text()),
+    }
+    for name, document in parent_examples().items():
+        sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
+    stated = {name: {key: value_at(values, key) for key in HEAT_DIAL_KEYS} for name, values in sources.items()}
+    assert stated == {name: {"heat.heatDb.enabled": True} for name in sources}, stated
 
 
 def nats_valkey_tls_keys_of(values: dict) -> dict[str, object]:
@@ -8166,6 +8205,8 @@ CI_EXPECTED_CLIENT_AUTH = {
     "block-db.tls.clientAuth": "off",
     "audit.tls.clientAuth": "off",
     "audit-db.tls.clientAuth": "off",
+    "heat.tls.clientAuth": "off",
+    "heat-db.tls.clientAuth": "off",
 }
 assert CI_EXPECTED_CLIENT_AUTH.keys() == TLS_CLIENT_AUTH_KEYS, sorted(CI_EXPECTED_CLIENT_AUTH)
 
