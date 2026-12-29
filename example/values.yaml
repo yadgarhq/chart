@@ -87,11 +87,12 @@
 #
 # THE HOST YOUR EDGE ANSWERS ON. Set it here and nowhere else: the platform
 # listener and edge certificate, gateway's HTTPRoute and iam's enrolment URL
-# (`https://<hostname>`, port 443) all derive from it. Empty — the chart's
-# default, restated — renders `gateway.yadgar.internal`, which resolves for
-# nobody.
+# (`https://<hostname>`, port 443) all derive from it. `yadgar.example.test` is a
+# reserved placeholder (RFC 6761): replace it with your own host. Empty — the
+# chart's default — renders `gateway.yadgar.internal`, which resolves for
+# nobody, and with `ui.enabled` true the ui chart refuses it (web P11).
 global:
-  hostname: ""
+  hostname: yadgar.example.test
 
 # ═══ THE PLATFORM LAYER ═══════════════════════════════════════════════════════
 #

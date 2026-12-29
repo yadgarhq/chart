@@ -6024,6 +6024,14 @@ def value_at(node, path: str):
     return node
 
 
+# THE ESTATE'S HOSTNAME IS THE ONE LEAF THE EXAMPLE STATES AS A PLACEHOLDER (web P11,
+# yaadgaar 1050). The defaults state `""` and must never default an organisation's host
+# (ADR-0705); the example states a reserved test name (RFC 6761) because the ui chart
+# refuses a render with no hostname. It is NOT in `ADOPTER_ONLY_KEYS`: `TLS_SWITCHES`
+# below is derived from that set and counts only TLS keys.
+PLACEHOLDER_KEYS = {"global.hostname"}
+
+
 def default_disagreements(defaults: dict, adopter: dict) -> list[str]:
     """Every leaf the adopter values state that the parent's defaults state otherwise. PURE.
 
@@ -6034,7 +6042,7 @@ def default_disagreements(defaults: dict, adopter: dict) -> list[str]:
     """
     failures = []
     for path in leaves(adopter):
-        if path in ADOPTER_ONLY_KEYS:
+        if path in ADOPTER_ONLY_KEYS or path in PLACEHOLDER_KEYS:
             continue
         want = value_at(adopter, path)
         have = value_at(defaults, path)
@@ -6917,6 +6925,18 @@ def test_the_example_states_the_hostname_once() -> None:
         f"the example also states {stated}; each wins over `{HOSTNAME_KEY}` and is a "
         f"second source for the same hostname (ADR-0808)"
     )
+
+
+@pytest.mark.parametrize("fixture", [EXPLICIT_TLS, COMMITTED_ADOPTER_VALUES], ids=lambda path: path.parent.name + "/" + path.name)
+def test_each_values_fixture_states_a_non_empty_hostname(fixture: Path) -> None:
+    """Both fixtures a render is checked over carry a non-empty `global.hostname` (web P11, yaadgaar 1050).
+
+    With the `ui` chart enabled, a render that has no hostname is refused (web W4), so a
+    fixture that states `""` turns chart CI red the day `ui.enabled` flips. The value is
+    a reserved test name (RFC 6761), never a real host.
+    """
+    host = value_at(yaml.safe_load(fixture.read_text()), HOSTNAME_KEY)
+    assert isinstance(host, str) and host, f"{fixture.relative_to(REPO)} does not set a non-empty `{HOSTNAME_KEY}`"
 
 
 def test_every_hostname_site_derives_from_global_hostname(pinned: Path, tmp_path: Path) -> None:
