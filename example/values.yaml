@@ -635,6 +635,8 @@ audit-db:
 # dials; `memory` 0.2.1 admits CN `heat-caller`. Nothing dials `heat` over gRPC.
 #
 # `heat` has no `autoscaling` key: it runs two replicas and a lease (ADR-1842).
+# `decay.factor` is one night's decay multiplier: the heat chart requires it
+# with no default, and the parent does not state it. 0.988 is the estate's.
 heat:
   decay:
     factor: 0.988

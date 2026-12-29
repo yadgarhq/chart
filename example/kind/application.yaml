@@ -304,6 +304,10 @@ spec:
             clientCaSecret: audit-db-tls
             clientCaSecretKey: ca.crt
         heat:
+          # One night's decay multiplier (ADR-1842): the heat chart requires it
+          # with no default, and the parent no longer states it. 0.988 is the estate's.
+          decay:
+            factor: 0.988
           tls:
             enabled: true
             # ledger 1616: required, as on the live estate. See iam's comment above.
