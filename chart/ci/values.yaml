@@ -233,6 +233,8 @@ audit-db:
     enabled: true
     clientAuth: "off"
 heat:
+  decay:
+    factor: 0.988
   tls:
     enabled: true
     clientAuth: "off"

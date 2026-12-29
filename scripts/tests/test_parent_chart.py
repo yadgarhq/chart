@@ -6211,9 +6211,7 @@ ADOPTER_ONLY_KEYS = {
     # BACKGROUND P13, K-8's CONTRACT STEP (chart#161 was the expand; yaadgaar
     # #1048 step 5): the heat pair's switches, modes, authorities and client
     # leaves, and heat's `heatDb.enabled` dial, move here from
-    # `chart/values.yaml`, as for P7 and audit P7. `heat.decay.factor` stays in
-    # the parent's defaults: `yadgarhq/argocd` does not state it yet, so an
-    # auto-pin of a parent without it would render heat with no factor.
+    # `chart/values.yaml`, as for P7 and audit P7.
     "heat.tls.enabled",
     "heat.memory.tls.enabled",
     "heat.heatDb.enabled",
@@ -6227,6 +6225,11 @@ ADOPTER_ONLY_KEYS = {
     "heat-db.tls.clientCaSecretKey",
     "heat.memory.tls.clientCertSecret",
     "heat.heatDb.tls.clientCertSecret",
+    # yaadgaar #1335 step 2, K-8's contract step for heat's decay factor:
+    # `heat` 0.1.11 requires `decay.factor` with no chart default (ADR-1842), and
+    # `yadgarhq/argocd` states it since argocd#379 (a530373), so the parent's
+    # 0.988 moves here. Not a TLS key: `HEAT_DECAY_KEYS` below.
+    "heat.decay.factor",
 }
 
 # THE KEYS `chart/values.yaml` STATES AND THE EXAMPLE DOES NOT. `gateway.gateway.enabled`
@@ -7919,6 +7922,14 @@ assert RETENTION_KEYS == {
 HEAT_DIAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("heat.heatDb.") and ".tls." not in key}
 assert HEAT_DIAL_KEYS == {"heat.heatDb.enabled"}, sorted(HEAT_DIAL_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (yaadgaar #1335 step 2,
+# K-8's contract step): heat's nightly decay multiplier, which `heat` 0.1.11
+# requires with no chart default (ADR-1842). Not a TLS key, so `TLS_SWITCHES`
+# subtracts it for `RETENTION_KEYS`' reason; its own gate is
+# `test_heats_decay_factor_is_stated_in_every_adopter_source`.
+HEAT_DECAY_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("heat.decay.")}
+assert HEAT_DECAY_KEYS == {"heat.decay.factor"}, sorted(HEAT_DECAY_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL: that set is the whole
 # exception list `default_disagreements` walks past (the two edge-issuer keys,
 # the NATS/valkey keys above, the `clientAuth` keys above, the five seeder
@@ -7928,7 +7939,7 @@ assert HEAT_DIAL_KEYS == {"heat.heatDb.enabled"}, sorted(HEAT_DIAL_KEYS)
 TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS - HEAT_DIAL_KEYS
+} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS - HEAT_DIAL_KEYS - HEAT_DECAY_KEYS
 assert len(TLS_SWITCHES) == 32, sorted(TLS_SWITCHES)  # ruling 11's twelve, the tag pair's three (tag P6), the memory pair's four (memory P8), nine for the agent-prompt, block and audit pairs (P7) and four for the heat pair (P13)
 
 
@@ -8078,6 +8089,20 @@ def test_heats_heat_db_dial_is_on_in_every_adopter_source() -> None:
         sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
     stated = {name: {key: value_at(values, key) for key in HEAT_DIAL_KEYS} for name, values in sources.items()}
     assert stated == {name: {"heat.heatDb.enabled": True} for name in sources}, stated
+
+
+def test_heats_decay_factor_is_stated_in_every_adopter_source() -> None:
+    """yaadgaar #1335 step 2, K-8's contract step: `heat.decay.factor` is the
+    adopter's (`HEAT_DECAY_KEYS`), and every adopter source states the estate's
+    0.988, as `yadgarhq/argocd` does since argocd#379."""
+    sources = {
+        "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
+        "chart/ci/values.yaml": yaml.safe_load(EXPLICIT_TLS.read_text()),
+    }
+    for name, document in parent_examples().items():
+        sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
+    stated = {name: {key: value_at(values, key) for key in HEAT_DECAY_KEYS} for name, values in sources.items()}
+    assert stated == {name: {"heat.decay.factor": 0.988} for name in sources}, stated
 
 
 def nats_valkey_tls_keys_of(values: dict) -> dict[str, object]:

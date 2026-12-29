@@ -264,22 +264,20 @@ audit-db:
 # ─── the heat pair (background P13, K-8 CONTRACT) ────────────────────────────
 #
 # ONLY THE KEYS THE PARENT OWNS: `heat-db`'s `autoscaling.enabled` and
-# `database.create`, as for every `-db`, and `heat.decay.factor`. The expand
-# step (chart#161) also stated the pair's `tls.*`, `heat.memory.tls.enabled`,
-# `heat.heatDb.enabled` and `heat.heatDb.tls.enabled` here; the contract step
-# moved them to the adopter sources (`ADOPTER_ONLY_KEYS` in
-# `scripts/tests/test_parent_chart.py`), as for P7 and audit P7 (chart#154).
-# The parent is not the writer of a TLS switch, a mode, an authority or a
-# client leaf (ruling 11, ADR-0845).
+# `database.create`, as for every `-db`. The expand step (chart#161) also stated
+# the pair's `tls.*`, `heat.memory.tls.enabled`, `heat.heatDb.enabled` and
+# `heat.heatDb.tls.enabled` here; the contract step moved them to the adopter
+# sources (`ADOPTER_ONLY_KEYS` in `scripts/tests/test_parent_chart.py`), as for
+# P7 and audit P7 (chart#154). The parent is not the writer of a TLS switch, a
+# mode, an authority or a client leaf (ruling 11, ADR-0845).
+#
+# `heat.decay.factor` (one night's decay multiplier, OR7 (a), ADR-1842) is the
+# adopter's too: the heat chart requires it with no default, and
+# `yadgarhq/argocd` states the estate's 0.988 since argocd#379 (yaadgaar #1335).
 #
 # `heat` HAS NO `autoscaling` KEY: its chart renders no ScaledObject (D68, "jobs
-# get no HPA"); two replicas and a lease in `heat-db` (ADR-1842).
-heat:
-  # One night's decay multiplier (OR7 (a), ADR-1842): schema-required with no
-  # default in the heat chart; 0.988 is the estate's value. It stays here until
-  # `yadgarhq/argocd` states it, so an auto-pin cannot render heat without it.
-  decay:
-    factor: 0.988
+# get no HPA"); two replicas and a lease in `heat-db` (ADR-1842). So the parent
+# states no `heat` key at all.
 heat-db:
   autoscaling:
     enabled: true
