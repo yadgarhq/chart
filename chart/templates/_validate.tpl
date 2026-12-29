@@ -969,6 +969,37 @@ would mount is checked whether or not the hop's `tls.enabled` is on.
 {{- $clientSecrets = append $clientSecrets (dict "key" "heat.heatDb.tls.clientCertSecret" "name" $heatDbCallerSecret "runs" true "expect" "heat-caller" "gate" "heat-db's caller gate (HEAT_CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
+HEAT'S OWN OPT-IN CERTIFICATE IS REFUSED WHILE THE PLATFORM ISSUES LEAVES (review
+of chart#161, F1). `heat.clientCertificate.create: true` makes heat 0.1.11
+render a cert-manager Certificate for `heat-caller` whose target Secret is
+`heat.clientCertificate.secretName`, a name heat writes and never mounts. Under
+this parent that Secret can only be dead or a collision:
+  - dead, when it is a name of its own (the default `heat-caller-tls`): the two
+    keys heat mounts, `heat.memory.tls.clientCertSecret` and
+    `heat.heatDb.tls.clientCertSecret`, must name a key of
+    `platform.certificates.leaves` (PART 1 above), so nothing can point at it;
+  - a collision, when it names a Secret the platform already writes: a leaf
+    (`gateway-client-tls` would make the internet-facing gateway present
+    `heat-caller`; `heat-client-tls` would give that leaf two writers), or the
+    internal CA's own Secret (every leaf would break). The chart renders all of
+    these at exit 0.
+The platform already mints heat's leaf, `heat-client-tls`. So the parent refuses
+the toggle outright whenever `platform.certificates.leaves` is non-empty, before
+any name is compared. It is read raw: only a boolean `true` counts.
+*/}}
+{{- $heatOwnCertificateRaw := (default dict (default dict (default dict .Subcharts.heat).Values).clientCertificate).create -}}
+{{- if and (kindIs "bool" $heatOwnCertificateRaw) $heatOwnCertificateRaw (gt (len $leaves) 0) -}}
+{{- $heatOwnSecret := default "" (default dict (default dict (default dict .Subcharts.heat).Values).clientCertificate).secretName -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "heat.clientCertificate.create is true while platform.certificates.leaves issues the estate's leaves. "
+      "The platform already mints heat's leaf, heat-client-tls (common name heat-caller), and heat mounts "
+      "only the Secrets heat.memory.tls.clientCertSecret and heat.heatDb.tls.clientCertSecret name, which "
+      "must be keys of platform.certificates.leaves. So heat's own Certificate, writing the Secret %q, "
+      "would either collide with a Secret the platform writes (a leaf or the internal CA) or be a Secret "
+      "nothing mounts. Set heat.clientCertificate.create false."))
+      $heatOwnSecret) -}}
+{{- end -}}
+{{/*
 THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the Secret its Job
 presents to `project`, defaulted by this parent's `values.yaml` to
 `seeder-client-tls`, which `platform` 0.2.6 issues. `"runs" true` like the gRPC

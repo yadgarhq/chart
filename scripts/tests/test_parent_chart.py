@@ -3357,6 +3357,56 @@ def test_iams_nats_client_leaf_is_not_held_to_a_common_name(tmp_path: Path) -> N
     assert documents
 
 
+# ── review of chart#161, F1: heat's own opt-in Certificate under this parent ──
+#
+# `heat.clientCertificate.create: true` renders a Certificate for `heat-caller`
+# whose Secret is `heat.clientCertificate.secretName`. heat writes that Secret and
+# never mounts it, and the keys heat does mount must name platform leaves, so the
+# Secret is either dead (its own name) or a collision with a Secret the platform
+# writes. Each row rendered at exit 0 before the clause: `gateway-client-tls`
+# would make the internet-facing gateway present `heat-caller`, and the internal
+# CA's Secret would break every leaf.
+HEAT_OWN_CERTIFICATE_REFUSAL = "heat.clientCertificate.create is true while platform.certificates.leaves issues"
+HEAT_OWN_CERTIFICATE_SECRETS = [
+    pytest.param("gateway-client-tls", id="overwrites-the-gateways-leaf"),
+    pytest.param("yadgar-internal-ca", id="overwrites-the-internal-ca"),
+    pytest.param("memory-tls", id="overwrites-memorys-serving-leaf"),
+    pytest.param("heat-client-tls", id="overwrites-heats-platform-leaf"),
+    pytest.param("heat-caller-tls", id="the-charts-default-a-dead-secret"),
+]
+
+
+@pytest.mark.parametrize("secret_name", HEAT_OWN_CERTIFICATE_SECRETS)
+def test_heats_own_certificate_is_refused_while_the_platform_issues_leaves(tmp_path: Path, secret_name: str) -> None:
+    """F1: the toggle is refused outright, whatever Secret it would write."""
+    values = overlay(
+        tmp_path / "heat-own-certificate.yaml",
+        "heat:\n  clientCertificate:\n    create: true\n"
+        f"    secretName: {secret_name}\n"
+        "    issuerRef:\n      name: yadgar-internal-ca\n      kind: Issuer\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout[:500]
+    assert HEAT_OWN_CERTIFICATE_REFUSAL in result.stderr, result.stderr
+    assert f'writing the Secret "{secret_name}"' in result.stderr, result.stderr
+
+
+# ── review of chart#161, F2: the heat-db presenter clause reads `heat.heatDb.enabled` ──
+#
+# With the lease store off, heat never dials heat-db, so a verifying heat-db with
+# no presenting heat is not a refusal. The overlay also turns heat's heat-db TLS
+# off, so the clause's own `tls.enabled` arm WOULD fire without the gate.
+def test_a_verifying_heat_db_renders_while_heat_does_not_dial_it(tmp_path: Path) -> None:
+    values = overlay(
+        tmp_path / "heat-db-verifies-heat-db-off.yaml",
+        "heat-db:\n  tls:\n    clientAuth: required\n    clientCaSecret: heat-db-tls\n    clientCaSecretKey: ca.crt\n"
+        "heat:\n  heatDb:\n    enabled: false\n    tls:\n      enabled: false\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode == 0, result.stderr
+    assert "heat-db.tls.clientAuth is" not in result.stderr, result.stderr
+
+
 # memory's THIRD dial (review of chart#152): `memory.queue.tls.clientCertSecret`.
 # `queue` admits only `memory-caller` on EnqueueWrite (queue `src/service/caller.rs`
 # `MEMORY`). memory 0.2.1 renders the hop only with `queue.host`/`port` set, so
