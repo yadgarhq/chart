@@ -704,37 +704,53 @@ are read from the platform values, never as literals. Inside
       $heatOwnName $internalCaName $edgeTlsName) -}}
 {{- end -}}
 {{/*
-A SECRET A BOOTSTRAP JOB OR PASSWORD HOOK MINTS (yaadgaar #1333, residual of the
-chart#161 third-pass review, ADR-1877). Outside `certificates.create` as well,
-for the same reason as above: the Jobs run whatever the leaves do, and a leaf
-written over a credential Secret leaves its service without that credential.
-Three sources, none a new literal where a value exists:
- - the platform VALUES `valkey.passwordSecret.name` and
-   `bootstrap.adminToken.secretName`;
- - every `<module>-db` subchart's `database.passwordSecret`, read by walking
-   `.Subcharts` (the password hook, or CloudNativePG for memory-db, mints it);
- - `nats-auth`, `nats-auth-gateway`, `nats-auth-audit` and `iam-keys`, which are
-   LITERALS in `platform`'s Job script and exist in no platform value (the
-   consumer keys `iam.nats.passwordSecret` and the like are the mounting side
-   and an adopter may rename them). That list is the one literal here, and
-   `test_the_bootstrap_jobs_literal_secret_names_are_the_ones_the_parent_refuses`
-   holds it equal to what the rendered Job posts.
+A SECRET A BOOTSTRAP JOB OR A DATABASE OPERATOR MINTS (yaadgaar #1333, residual of
+the chart#161 third-pass review, ADR-1877). Outside `certificates.create` as well,
+for the same reason as above: the Job and the operators run whatever the leaves
+do, and a leaf written over a credential Secret leaves its service without that
+credential. Sources:
+ - `valkey-password`, `nats-auth`, `nats-auth-gateway`, `nats-auth-audit` and
+   `iam-keys`: LITERALS in `platform`'s Job script (`mint valkey-password`,
+   `"metadata":{"name":"..."}`). `platform.valkey.passwordSecret.name` only names
+   the Secret the valkey pod mounts, so that value is read too (harmless) but
+   does not replace the literal. The consumer keys (`iam.nats.passwordSecret`
+   and the like) are the mounting side and may be renamed. This list is the one
+   literal set here, and
+   `test_the_parents_refused_list_covers_every_secret_the_bootstrap_job_posts`
+   renders every name the Job posts and requires the refusal for each.
+ - `platform.bootstrap.adminToken.secretName`, a platform value.
+ - every `<module>-db` subchart, found by walking `.Subcharts`:
+   `database.passwordSecret` and `database.instance.rootPasswordSecret`
+   (mariadb-operator generates both, `generate: true` on the MariaDB CR),
+   `database.appPasswordSecret` (the `app-password-hook` Job, behind
+   `createAppAccount`), and for a CloudNativePG cluster (memory-db, host
+   `<cluster>-rw`) the `<cluster>-ca`, `<cluster>-server` and
+   `<cluster>-replication` Secrets, with `<cluster>-app` being its
+   `database.passwordSecret`. A missing key reads as empty.
 */}}
-{{- $minted := list "nats-auth" "nats-auth-gateway" "nats-auth-audit" "iam-keys" -}}
+{{- $minted := list "valkey-password" "nats-auth" "nats-auth-gateway" "nats-auth-audit" "iam-keys" -}}
 {{- $minted = append $minted (default "" (default dict (default dict $platformValues.valkey).passwordSecret).name) -}}
 {{- $minted = append $minted (default "" (default dict (default dict $platformValues.bootstrap).adminToken).secretName) -}}
 {{- range $subName, $sub := .Subcharts -}}
 {{- if hasSuffix "-db" $subName -}}
-{{- $minted = append $minted (default "" (default dict (default dict $sub.Values).database).passwordSecret) -}}
+{{- $db := default dict (default dict $sub.Values).database -}}
+{{- $minted = append $minted (default "" $db.passwordSecret) -}}
+{{- $minted = append $minted (default "" $db.appPasswordSecret) -}}
+{{- $minted = append $minted (default "" (default dict $db.instance).rootPasswordSecret) -}}
+{{- $host := toString (default "" $db.host) -}}
+{{- if hasSuffix "-rw" $host -}}
+{{- $cluster := trimSuffix "-rw" $host -}}
+{{- $minted = concat $minted (list (printf "%s-ca" $cluster) (printf "%s-server" $cluster) (printf "%s-replication" $cluster)) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if and $heatOwnName (has $heatOwnName $minted) -}}
 {{- $refusals = append $refusals (printf (join "" (list
-      "heat.clientCertificate.secretName is %q, a Secret a bootstrap Job or password hook mints at run time: "
-      "a platform valkey, admin-token, nats-auth or iam-keys Secret, or a database password Secret. heat's own "
-      "Certificate (heat.clientCertificate.create true) would write its heat-caller leaf over that credential, "
-      "and the service that mounts it would lose it. Name a Secret of heat's own, such as the chart default "
-      "heat-caller-tls."))
+      "heat.clientCertificate.secretName is %q, a Secret a bootstrap Job or a database operator (mariadb-operator, "
+      "CloudNativePG) mints at run time: a platform valkey, admin-token, nats-auth or iam-keys Secret, or a "
+      "database password, root-password or CA Secret. heat's own Certificate (heat.clientCertificate.create true) "
+      "would write its heat-caller leaf over that credential, and the service that mounts it would lose it. "
+      "Name a Secret of heat's own, such as the chart default heat-caller-tls."))
       $heatOwnName) -}}
 {{- end -}}
 {{- end -}}
