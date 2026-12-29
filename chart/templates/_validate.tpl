@@ -726,7 +726,11 @@ credential. Sources:
    `createAppAccount`), and for a CloudNativePG cluster (memory-db, host
    `<cluster>-rw`) the `<cluster>-ca`, `<cluster>-server` and
    `<cluster>-replication` Secrets, with `<cluster>-app` being its
-   `database.passwordSecret`. A missing key reads as empty.
+   `database.passwordSecret`. For a MariaDB (host not ending `-rw`; the CR is
+   named `database.host`) mariadb-operator mints `<host>-ca` (it holds `ca.key`),
+   `<host>-server-cert`, `<host>-client-cert` and `<host>-ca-bundle`, because the
+   CR renders `spec.tls` with no server or client CA or cert Secret reference;
+   they are listed whatever `tls.enabled` says. A missing key reads as empty.
 */}}
 {{- $minted := list "valkey-password" "nats-auth" "nats-auth-gateway" "nats-auth-audit" "iam-keys" -}}
 {{- $minted = append $minted (default "" (default dict (default dict $platformValues.valkey).passwordSecret).name) -}}
@@ -741,6 +745,8 @@ credential. Sources:
 {{- if hasSuffix "-rw" $host -}}
 {{- $cluster := trimSuffix "-rw" $host -}}
 {{- $minted = concat $minted (list (printf "%s-ca" $cluster) (printf "%s-server" $cluster) (printf "%s-replication" $cluster)) -}}
+{{- else if $host -}}
+{{- $minted = concat $minted (list (printf "%s-ca" $host) (printf "%s-server-cert" $host) (printf "%s-client-cert" $host) (printf "%s-ca-bundle" $host)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

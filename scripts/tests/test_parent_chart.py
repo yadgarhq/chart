@@ -3438,7 +3438,9 @@ def test_heats_own_certificate_renders_without_platform_leaves(tmp_path: Path) -
 # `<module>-db` Secret its operator or hook mints (mariadb-operator generates
 # `database.passwordSecret` and `database.instance.rootPasswordSecret`; the
 # `app-password-hook` mints `database.appPasswordSecret`; CloudNativePG mints
-# memory-db's `<cluster>-app`, `-ca`, `-server` and `-replication`).
+# memory-db's `<cluster>-app`, `-ca`, `-server` and `-replication`; mariadb-operator
+# also mints `<host>-ca`, `-server-cert`, `-client-cert` and `-ca-bundle` for each
+# MariaDB CR, because the CRs name no server or client CA Secret).
 HEAT_OWN_BOOTSTRAP_SECRETS = [
     pytest.param("valkey-password", id="valkey-password"),
     pytest.param("admin-bootstrap-token", id="admin-token"),
@@ -3451,6 +3453,10 @@ HEAT_OWN_BOOTSTRAP_SECRETS = [
     pytest.param("iam-db-mariadb-root", id="mariadb-root-password"),
     pytest.param("heat-db-mariadb-root", id="mariadb-root-password-heat"),
     pytest.param("iam-db-app-password", id="app-password-hook"),
+    pytest.param("iam-db-mariadb-ca", id="mariadb-tls-ca"),
+    pytest.param("heat-db-mariadb-server-cert", id="mariadb-tls-server-cert"),
+    pytest.param("iam-db-mariadb-client-cert", id="mariadb-tls-client-cert"),
+    pytest.param("task-db-mariadb-ca-bundle", id="mariadb-tls-ca-bundle"),
     pytest.param("memory-db-pg-app", id="cnpg-app"),
     pytest.param("memory-db-pg-ca", id="cnpg-ca"),
     pytest.param("memory-db-pg-server", id="cnpg-server"),
