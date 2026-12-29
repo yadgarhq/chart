@@ -3429,6 +3429,97 @@ def test_heats_own_certificate_renders_without_platform_leaves(tmp_path: Path) -
     ), "heat's own Certificate did not render, so this case proves nothing"
 
 
+# ── yaadgaar #1333: heat's own Certificate may not write a Secret a bootstrap Job or operator mints ──
+#
+# `platform.certificates.create: false` leaves the bootstrap Job, the password
+# hooks and the database operators running, so heat's `secretName` can still name a
+# credential Secret that cert-manager would then overwrite with a leaf. Families,
+# none a leaf: the Secrets the platform Job posts (literals in its script), every
+# `<module>-db` Secret its operator or hook mints (mariadb-operator generates
+# `database.passwordSecret` and `database.instance.rootPasswordSecret`; the
+# `app-password-hook` mints `database.appPasswordSecret`; CloudNativePG mints
+# memory-db's `<cluster>-app`, `-ca`, `-server` and `-replication`; mariadb-operator
+# also mints `<host>-ca`, `-server-cert`, `-client-cert` and `-ca-bundle` for each
+# MariaDB CR, because the CRs name no server or client CA Secret).
+HEAT_OWN_BOOTSTRAP_SECRETS = [
+    pytest.param("valkey-password", id="valkey-password"),
+    pytest.param("admin-bootstrap-token", id="admin-token"),
+    pytest.param("nats-auth", id="nats-auth"),
+    pytest.param("nats-auth-gateway", id="nats-auth-gateway"),
+    pytest.param("nats-auth-audit", id="nats-auth-audit"),
+    pytest.param("iam-keys", id="iam-keys"),
+    pytest.param("iam-db-password", id="iam-db-password"),
+    pytest.param("heat-db-password", id="heat-db-password"),
+    pytest.param("iam-db-mariadb-root", id="mariadb-root-password"),
+    pytest.param("heat-db-mariadb-root", id="mariadb-root-password-heat"),
+    pytest.param("iam-db-app-password", id="app-password-hook"),
+    pytest.param("iam-db-mariadb-ca", id="mariadb-tls-ca"),
+    pytest.param("heat-db-mariadb-server-cert", id="mariadb-tls-server-cert"),
+    pytest.param("iam-db-mariadb-client-cert", id="mariadb-tls-client-cert"),
+    pytest.param("task-db-mariadb-ca-bundle", id="mariadb-tls-ca-bundle"),
+    pytest.param("memory-db-pg-app", id="cnpg-app"),
+    pytest.param("memory-db-pg-ca", id="cnpg-ca"),
+    pytest.param("memory-db-pg-server", id="cnpg-server"),
+    pytest.param("memory-db-pg-replication", id="cnpg-replication"),
+]
+HEAT_OWN_MINTED_REFUSAL = "a Secret a bootstrap Job or a database operator (mariadb-operator, CloudNativePG) mints"
+
+
+def assert_heat_own_secret_refused(tmp_path: Path, secret_name: str) -> None:
+    result = heat_own_certificate_without_platform_leaves(tmp_path, secret_name)
+    assert result.returncode != 0, result.stdout[:500]
+    assert HEAT_OWN_MINTED_REFUSAL in result.stderr, result.stderr
+    assert f'heat.clientCertificate.secretName is "{secret_name}"' in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("secret_name", HEAT_OWN_BOOTSTRAP_SECRETS)
+def test_heats_own_certificate_may_not_write_a_bootstrap_or_operator_minted_secret(
+    tmp_path: Path, secret_name: str
+) -> None:
+    assert_heat_own_secret_refused(tmp_path, secret_name)
+
+
+def test_a_mariadb_host_ending_in_rw_still_has_its_tls_secrets_refused(tmp_path: Path) -> None:
+    """H1: the render checks allow a MariaDB host ending `-rw`, and mariadb-operator still mints its four TLS Secrets."""
+    values = overlay(
+        tmp_path / "heat-own-certificate-rw-mariadb-host.yaml",
+        "platform:\n  certificates:\n    create: false\n"
+        "iam-db:\n  database:\n    host: iam-db-rw\n"
+        "heat:\n  clientCertificate:\n    create: true\n"
+        "    secretName: iam-db-rw-server-cert\n"
+        "    issuerRef:\n      name: yadgar-internal-ca\n      kind: Issuer\n",
+    )
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout[:500]
+    assert HEAT_OWN_MINTED_REFUSAL in result.stderr, result.stderr
+    assert 'heat.clientCertificate.secretName is "iam-db-rw-server-cert"' in result.stderr, result.stderr
+
+
+def test_the_parents_refused_list_covers_every_secret_the_bootstrap_job_posts(
+    adopter: list[dict], tmp_path: Path
+) -> None:
+    """Reads the TEMPLATE'S list by behaviour: each name the rendered Job posts must be refused.
+
+    The Job's `create <name> <<JSON` bodies are read off the `adopter` render,
+    and heat's own Certificate is then pointed at each one. A name the Job posts
+    and the parent does not refuse reddens here, and so does a Job that stops
+    posting the expected five (the guard never passes over an empty set).
+    """
+    posted: set[str] = set()
+    for document in adopter:
+        if document.get("kind") != "Job":
+            continue
+        for container in document["spec"]["template"]["spec"]["containers"]:
+            script = "".join(str(a) for a in container.get("args", []))
+            posted.update(re.findall(r'"metadata":\{"name":"([a-z0-9-]+)"\}', script))
+    expected = {"valkey-password", "nats-auth", "nats-auth-gateway", "nats-auth-audit", "iam-keys", "admin-bootstrap-token"}
+    assert expected <= posted, posted
+    for name in sorted(posted):
+        sub = tmp_path / name
+        sub.mkdir()
+        assert_heat_own_secret_refused(sub, name)
+
+
 # ── review of chart#161, F2: the heat-db presenter clause reads `heat.heatDb.enabled` ──
 #
 # With the lease store off, heat never dials heat-db, so a verifying heat-db with
