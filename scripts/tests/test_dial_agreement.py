@@ -44,7 +44,7 @@ happens to be. Its row:
 
 | gate | render | expected | constructed red |
 | --- | --- | --- | --- |
-| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 21 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
+| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 23 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
 
 NATS AND VALKEY ARE EDGES; MARIADB IS CHECKED AGAINST ITS CR. The gateway, iam and audit dial
 NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
@@ -52,7 +52,7 @@ NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
 goes to 6380 whatever port `gateway.rateLimit.addr` spells (the gateway
 binary's `TLS_PORT`). A `nats.conf` this file cannot read fails by name rather
 than being guessed at. A NATS broker with
-`allow_non_tls` accepts either posture on one port. The seven MariaDB-backed `-db` modules'
+`allow_non_tls` accepts either posture on one port. The eight MariaDB-backed `-db` modules'
 MariaDB dials are not edges: the mariadb-operator creates that Service at
 runtime, so the render holds nothing to check the port against. They stay
 named exclusions, and `mariadb_gate` checks them against the MariaDB CR
@@ -342,6 +342,28 @@ ADAPTERS: dict[str, Module] = {
         cite="audit-db/templates/deployment.yaml; its MariaDB dial is in ENV_EXCLUSIONS",
         workloads=(Workload("Deployment", "audit-db", serves="listen_env"),),
     ),
+    # background P13 (K-8 expand): `heat` dials `memory` (AdjustHeat and
+    # ListHeatTargets, ADR-1834) and its lease store `heat-db` (ADR-1842).
+    # `heat` renders no Service, so nothing dials it: `serves=None`.
+    # `heat-db`'s MariaDB dial is in ENV_EXCLUSIONS.
+    "heat": Module(
+        cite="heat/templates/deployment.yaml",
+        workloads=(
+            Workload(
+                "Deployment",
+                "heat",
+                serves=None,
+                dials=(
+                    grpc("MEMORY", "heat.memory.host, heat.memory.port, heat.memory.tls.enabled"),
+                    grpc("HEAT_DB", "heat.heatDb.host, heat.heatDb.port, heat.heatDb.tls.enabled"),
+                ),
+            ),
+        ),
+    ),
+    "heat-db": Module(
+        cite="heat-db/templates/deployment.yaml; its MariaDB dial is in ENV_EXCLUSIONS",
+        workloads=(Workload("Deployment", "heat-db", serves="listen_env"),),
+    ),
     # THE SEEDER HAS NO ENABLE FLAG. `seeder/templates/render-checks.yaml`
     # refuses a render without `project.tls.caSecret` and `iam.tls.caSecret`,
     # so both dials are always TLS, and the CA file in the env is the posture.
@@ -426,6 +448,8 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("block-db", "DB_PORT"): MARIADB,
     ("audit-db", "DB_HOST"): MARIADB,
     ("audit-db", "DB_PORT"): MARIADB,
+    ("heat-db", "DB_HOST"): MARIADB,
+    ("heat-db", "DB_PORT"): MARIADB,
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
     ("gateway", "TAG_HOST"): TAG_NOT_IN_PARENT,
     ("gateway", "TAG_PORT"): TAG_NOT_IN_PARENT,
@@ -459,6 +483,8 @@ EDGES_AT_HEAD = frozenset(
         "block→block-db:50051",
         "audit→audit-db:50051",
         "audit→nats:4222",
+        "heat→memory:50052",
+        "heat→heat-db:50051",
         "seeder→project:50052",
         "seeder→iam:50052",
         "httproute/gateway→gateway:8080",
@@ -823,7 +849,7 @@ def gate(documents: list[dict]) -> tuple[list[Edge], list[str]]:
 # is no `verify-full`.) Whether the operator's Service serves that port stays
 # unchecked, and is the reason these dials stay in ENV_EXCLUSIONS.
 
-MARIADB_MODULES = ("agent-prompt-db", "audit-db", "block-db", "iam-db", "project-db", "tag-db", "task-db")
+MARIADB_MODULES = ("agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "tag-db", "task-db")
 MARIADB_DEFAULT_PORT = 3306
 MARIADB_TLS_REQUIRED_MODES = frozenset({"required", "verify-identity"})
 MARIADB_CR_COUNT = "expected one MariaDB CR labelled"
@@ -1129,6 +1155,7 @@ MARIADB_EDGES = frozenset(
         "agent-prompt-db→agent-prompt-db-mariadb:3306",
         "audit-db→audit-db-mariadb:3306",
         "block-db→block-db-mariadb:3306",
+        "heat-db→heat-db-mariadb:3306",
         "iam-db→iam-db-mariadb:3306",
         "project-db→project-db-mariadb:3306",
         "tag-db→tag-db-mariadb:3306",
@@ -1150,7 +1177,9 @@ def test_every_db_module_dials_its_mariadb_cr(renders, name):
     assert edges == MARIADB_EDGES
 
 
-@pytest.mark.parametrize("module", ["agent-prompt-db", "audit-db", "block-db", "iam-db", "project-db", "tag-db", "task-db"])
+@pytest.mark.parametrize(
+    "module", ["agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "tag-db", "task-db"]
+)
 def test_a_db_host_that_is_not_the_mariadb_cr_name_is_named(renders, module):
     documents = copied(renders)
     set_env(documents, module, "DB_HOST", f"{module}-mariadb-typo")
@@ -1161,7 +1190,9 @@ def test_a_db_host_that_is_not_the_mariadb_cr_name_is_named(renders, module):
     ]
 
 
-@pytest.mark.parametrize("module", ["agent-prompt-db", "audit-db", "block-db", "iam-db", "project-db", "tag-db", "task-db"])
+@pytest.mark.parametrize(
+    "module", ["agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "tag-db", "task-db"]
+)
 def test_a_db_port_that_is_not_the_cr_port_is_named(renders, module):
     documents = copied(renders)
     set_env(documents, module, "DB_PORT", "3307")

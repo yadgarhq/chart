@@ -39,6 +39,12 @@ CLIENT_CA_SEGMENT = re.compile(r"^clientCa(?![a-z])")
 NOT_A_LEAF = {
     "*secretkey": "the data key INSIDE a Secret (`clientCertSecretKey`, `clientKeySecretKey`), not the Secret's name",
     "gateway.clientcertificate": "the object that holds the leaf; its `secret` is the key and is matched on its own",
+    "heat.clientcertificate": "the object that holds heat's own opt-in Certificate; its `secretName` is matched below",
+    "heat.clientcertificate.secretname": (
+        "the Secret heat's OWN Certificate writes (`clientCertificate.create`, default false; heat 0.1.11"
+        " `templates/certificate.yaml`), which heat never mounts: an adopter points the two gathered keys,"
+        " `heat.memory.tls.clientCertSecret` and `heat.heatDb.tls.clientCertSecret`, at it"
+    ),
     "platform.cert-manager.webhook.apiserverclientcertsubjects": "an upstream cert-manager webhook subject list, not a module dial",
 }
 

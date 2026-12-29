@@ -741,6 +741,14 @@ read `leaves` at all, so it does not need it.
 {{- if $auditDbClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" "audit-db.tls.clientCaSecret" "name" $auditDbClientCa) -}}
 {{- end -}}
+{{- $heatClientCa := default "" (default dict (default dict (default dict .Subcharts.heat).Values).tls).clientCaSecret -}}
+{{- if $heatClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "heat.tls.clientCaSecret" "name" $heatClientCa) -}}
+{{- end -}}
+{{- $heatDbClientCa := default "" (default dict (default dict (default dict (index .Subcharts "heat-db")).Values).tls).clientCaSecret -}}
+{{- if $heatDbClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" "heat-db.tls.clientCaSecret" "name" $heatDbClientCa) -}}
+{{- end -}}
 {{- range $clientCaSecrets -}}
 {{- if eq .name $internalCaName -}}
 {{- $refusals = append $refusals (printf (join "" (list
@@ -941,6 +949,26 @@ gateway presents one leaf on every hop), so it has no separate NATS key.
 {{- $clientSecrets = append $clientSecrets (dict "key" "audit.auditDb.tls.clientCertSecret" "name" $auditDbCallerSecret "runs" true "expect" "audit-caller" "gate" "audit-db's caller gate (CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
+background P13 ADDS `heat.memory.tls.clientCertSecret` and
+`heat.heatDb.tls.clientCertSecret`, the ONE leaf `heat` presents on both its
+dials (`heat-client-tls`, CN `heat-caller`; `platform` 0.3.4), read at the
+pinned `heat` 0.1.11, whose chart defaults both keys to that Secret. Both
+servers gate on that name: memory admits only `heat-caller` on `AdjustHeat` and
+`ListHeatTargets` (memory 0.2.1 `src/service/caller.rs` `HEAT_CALLER`,
+ADR-1834), and heat-db admits only `heat-caller` on every verb (heat-db 0.1.4
+`src/service.rs` `HEAT_CALLER`). `"runs" true`, as for every gRPC caller above:
+`memory` and `heat-db` are modules this parent always deploys, and a name heat
+would mount is checked whether or not the hop's `tls.enabled` is on.
+*/}}
+{{- $heatMemoryCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.heat).Values).memory).tls).clientCertSecret -}}
+{{- if $heatMemoryCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "heat.memory.tls.clientCertSecret" "name" $heatMemoryCallerSecret "runs" true "expect" "heat-caller" "gate" "memory's caller gate (HEAT_CALLER on AdjustHeat and ListHeatTargets) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
+{{- end -}}
+{{- $heatDbCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.heat).Values).heatDb).tls).clientCertSecret -}}
+{{- if $heatDbCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "heat.heatDb.tls.clientCertSecret" "name" $heatDbCallerSecret "runs" true "expect" "heat-caller" "gate" "heat-db's caller gate (HEAT_CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
+{{- end -}}
+{{/*
 THE SEEDER'S CLIENT LEAF (plans/the-d35-seeder.md stage 6): the Secret its Job
 presents to `project`, defaulted by this parent's `values.yaml` to
 `seeder-client-tls`, which `platform` 0.2.6 issues. `"runs" true` like the gRPC
@@ -979,9 +1007,10 @@ an adopter's override included. No `<caller>-client-tls` naming convention is
 assumed.
 
 `.expect` IS THE PARENT'S TABLE, set at each gather site above, each value read
-from the server's own constant at the pin (`.gate` names it). Seven keys have a
+from the server's own constant at the pin (`.gate` names it). Nine keys have a
 runtime gate: gateway's leaf (iam, project, memory, audit), iam-db, project-db,
-memory-db, queue (from memory), audit-db, and the seeder's (project, iam). Six
+memory-db, queue (from memory), audit-db, heat's two (memory, heat-db), and the
+seeder's (project, iam). Six
 have none at their pins — task-db, tag-db, tag (from memory), agent-prompt-db,
 block-db and Valkey (from tag) verify only the CA — and carry `.expect` anyway,
 as an identity rule: `platform`
@@ -1363,6 +1392,45 @@ it through the broker, and the pinned gateway has no audit upstream).
 {{- end -}}
 
 {{/*
+THE HEAT PAIR (background P13, yadgarhq/docs plans/the-background-modules.md).
+Two presenter clauses. `heat-db`'s only caller is `heat`, which presents
+`heat.heatDb.tls.clientCertSecret`, and only while `heat.heatDb.enabled` is
+true: with the lease store off heat never dials `heat-db`, so nothing presents
+and nothing needs to. `heat` is also a caller of `memory` (ADR-1834), so a
+verifying `memory.tls.clientAuth` needs `heat.memory.tls.clientCertSecret` too,
+the shape of the tag-from-memory clause. No clause covers `heat`'s own
+`tls.clientAuth`: `heat` renders no Service and nothing calls it.
+*/}}
+{{- $heatDbTls := default dict (default dict (default dict (index .Subcharts "heat-db")).Values).tls -}}
+{{- if and (kindIs "string" $heatDbTls.clientAuth) (has $heatDbTls.clientAuth (list "optional" "required")) -}}
+{{- $heatDbDialled := default false (default dict (default dict (default dict .Subcharts.heat).Values).heatDb).enabled -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.heat).Values).heatDb).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.heat).Values).heatDb).tls).clientCertSecret -}}
+{{- if and (kindIs "bool" $heatDbDialled) $heatDbDialled (or (not $callerEnabled) (not $callerSecret)) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "heat-db.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "heat — heat-db's only caller in this estate — presents none: "
+      "heat.heatDb.tls.enabled is %t and heat.heatDb.tls.clientCertSecret is %q. Set "
+      "heat.heatDb.tls.enabled true and name heat.heatDb.tls.clientCertSecret, or set "
+      "heat-db.tls.clientAuth back to \"off\"."))
+      $heatDbTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{- if and (hasKey .Subcharts "heat") (kindIs "string" $memoryTls.clientAuth) (has $memoryTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.heat).Values).memory).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.heat).Values).memory).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "memory.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "heat — a caller of memory — presents none: heat.memory.tls.enabled is %t and "
+      "heat.memory.tls.clientCertSecret is %q. Set heat.memory.tls.enabled true and name "
+      "heat.memory.tls.clientCertSecret, or set memory.tls.clientAuth back to \"off\"."))
+      $memoryTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 B-U6, PART 3 (ledger 925/770, M-reaudit-B RS-5, M-reaudit3-B): NATS AND VALKEY,
 WHOSE `tls.clientAuth`, `tls.enabled` AND `tls.plaintext` ARE PLATFORM-OWNED
 KEYS (B-L1, the folded B-N2/B-V2 expand) THE PARENT ALONE CAN CROSS-CHECK
@@ -1697,7 +1765,7 @@ There is no comparison with the gateway's bound: Max ruled a value above it.
 
 {{/*
 THE CALLER'S REQUEST TIMEOUT MUST EXCEED ITS DATABASE MODULE'S POOL WAIT (yaadgaar
-#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag`, `memory`, `agent-prompt`, `block` and `audit` each dial their `-db` module
+#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag`, `memory`, `agent-prompt`, `block`, `audit` and `heat` each dial their `-db` module
 over `yadgar-dial` with `<dial>.requestTimeoutSeconds`, a value in the CALLER's
 chart. The `-db` module bounds its pool wait with
 `database.acquireTimeoutSeconds`, a value in ITS chart, and cannot read the
@@ -1720,7 +1788,7 @@ schema and render checks own the type, and a refusal here must never be the firs
 word on a shape they would name better. EQUAL IS REFUSED. Compared as numbers,
 never as strings.
 */}}
-{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") (list "agent-prompt" "agentPromptDb" "agent-prompt-db") (list "block" "blockDb" "block-db") (list "audit" "auditDb" "audit-db") -}}
+{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") (list "agent-prompt" "agentPromptDb" "agent-prompt-db") (list "block" "blockDb" "block-db") (list "audit" "auditDb" "audit-db") (list "heat" "heatDb" "heat-db") -}}
 {{- $caller := index $pair 0 -}}
 {{- $dial := index $pair 1 -}}
 {{- $database := index $pair 2 -}}

@@ -261,6 +261,47 @@ audit-db:
     enabled: true
   database:
     create: true
+# ─── the heat pair (background P13, K-8 EXPAND; ADR-0857) ────────────────────
+#
+# THE ONE PLACE THIS FILE STATES A MODULE'S `tls.*` AGAIN, AND IT IS TEMPORARY,
+# as the agent-prompt, block and audit pairs' was (chart#149, chart#150).
+# `heat` 0.1.11 and `heat-db` 0.1.4 require `tls.enabled` and `tls.clientAuth`,
+# and `heat` also `memory.tls.enabled`, `heatDb.enabled`, `heatDb.tls.enabled`
+# and `decay.factor`, all with no default (ADR-0845, ADR-0854, ADR-1842). The
+# example Applications and `chart/ci/values.yaml` render against a PUBLISHED
+# parent that declares neither module, so this block states them for the
+# expand step: TLS on for both servers and for both of heat's dials, and
+# `clientAuth: "off"`, the one mode the D80 pass survives when it flips every
+# `enabled` key false. heat presents `heat-client-tls` (CN `heat-caller`,
+# `platform` 0.3.4) on both dials by its chart's default, and its render checks
+# refuse a TLS dial with no leaf. The contract step moves these keys into the
+# adopter sources at the live posture and deletes them here.
+#
+# `heat` HAS NO `autoscaling` KEY: its chart renders no ScaledObject (D68, "jobs
+# get no HPA"); two replicas and a lease in `heat-db` (ADR-1842).
+heat:
+  # One night's decay multiplier (OR7 (a), ADR-1842): schema-required with no
+  # default in the heat chart; 0.988 is the estate's value.
+  decay:
+    factor: 0.988
+  tls:
+    enabled: true
+    clientAuth: "off"
+  memory:
+    tls:
+      enabled: true
+  heatDb:
+    enabled: true
+    tls:
+      enabled: true
+heat-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
 
 # ─── the D35 seeder's transport (plans/the-d35-seeder.md stage 6) ────────────
 #
