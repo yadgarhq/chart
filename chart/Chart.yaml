@@ -96,7 +96,7 @@ dependencies:
     version: 0.2.3
     repository: oci://ghcr.io/yadgarhq/charts
   - name: memory-db
-    version: 0.6.1
+    version: 0.6.2
     repository: oci://ghcr.io/yadgarhq/charts
   - name: agent-prompt
     version: 0.1.6
