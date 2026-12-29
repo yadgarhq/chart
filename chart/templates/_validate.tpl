@@ -703,6 +703,40 @@ are read from the platform values, never as literals. Inside
       "such as the chart default heat-caller-tls."))
       $heatOwnName $internalCaName $edgeTlsName) -}}
 {{- end -}}
+{{/*
+A SECRET A BOOTSTRAP JOB OR PASSWORD HOOK MINTS (yaadgaar #1333, residual of the
+chart#161 third-pass review, ADR-1877). Outside `certificates.create` as well,
+for the same reason as above: the Jobs run whatever the leaves do, and a leaf
+written over a credential Secret leaves its service without that credential.
+Three sources, none a new literal where a value exists:
+ - the platform VALUES `valkey.passwordSecret.name` and
+   `bootstrap.adminToken.secretName`;
+ - every `<module>-db` subchart's `database.passwordSecret`, read by walking
+   `.Subcharts` (the password hook, or CloudNativePG for memory-db, mints it);
+ - `nats-auth`, `nats-auth-gateway`, `nats-auth-audit` and `iam-keys`, which are
+   LITERALS in `platform`'s Job script and exist in no platform value (the
+   consumer keys `iam.nats.passwordSecret` and the like are the mounting side
+   and an adopter may rename them). That list is the one literal here, and
+   `test_the_bootstrap_jobs_literal_secret_names_are_the_ones_the_parent_refuses`
+   holds it equal to what the rendered Job posts.
+*/}}
+{{- $minted := list "nats-auth" "nats-auth-gateway" "nats-auth-audit" "iam-keys" -}}
+{{- $minted = append $minted (default "" (default dict (default dict $platformValues.valkey).passwordSecret).name) -}}
+{{- $minted = append $minted (default "" (default dict (default dict $platformValues.bootstrap).adminToken).secretName) -}}
+{{- range $subName, $sub := .Subcharts -}}
+{{- if hasSuffix "-db" $subName -}}
+{{- $minted = append $minted (default "" (default dict (default dict $sub.Values).database).passwordSecret) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $heatOwnName (has $heatOwnName $minted) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "heat.clientCertificate.secretName is %q, a Secret a bootstrap Job or password hook mints at run time: "
+      "a platform valkey, admin-token, nats-auth or iam-keys Secret, or a database password Secret. heat's own "
+      "Certificate (heat.clientCertificate.create true) would write its heat-caller leaf over that credential, "
+      "and the service that mounts it would lose it. Name a Secret of heat's own, such as the chart default "
+      "heat-caller-tls."))
+      $heatOwnName) -}}
+{{- end -}}
 {{- end -}}
 {{- $clientCaSecrets := list -}}
 {{- $iamClientCa := default "" (default dict (default dict (default dict .Subcharts.iam).Values).tls).clientCaSecret -}}

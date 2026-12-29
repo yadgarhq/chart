@@ -3429,6 +3429,54 @@ def test_heats_own_certificate_renders_without_platform_leaves(tmp_path: Path) -
     ), "heat's own Certificate did not render, so this case proves nothing"
 
 
+# ── yaadgaar #1333: heat's own Certificate may not write a Secret a bootstrap Job mints ──
+#
+# `platform.certificates.create: false` leaves the bootstrap Job and the database
+# password hooks running, so heat's `secretName` can still name a credential Secret
+# that cert-manager would then overwrite with a leaf. Three families, none a leaf:
+# the platform's valkey and admin-token Secrets (names are platform VALUES), the
+# `nats-auth*` and `iam-keys` Secrets (LITERALS in the platform Job's script), and
+# every `<module>-db` password Secret (`<module>-db` `database.passwordSecret`).
+HEAT_OWN_BOOTSTRAP_SECRETS = [
+    pytest.param("valkey-password", id="valkey-password"),
+    pytest.param("admin-bootstrap-token", id="admin-token"),
+    pytest.param("nats-auth", id="nats-auth"),
+    pytest.param("nats-auth-gateway", id="nats-auth-gateway"),
+    pytest.param("nats-auth-audit", id="nats-auth-audit"),
+    pytest.param("iam-keys", id="iam-keys"),
+    pytest.param("iam-db-password", id="iam-db-password"),
+    pytest.param("heat-db-password", id="heat-db-password"),
+]
+
+
+@pytest.mark.parametrize("secret_name", HEAT_OWN_BOOTSTRAP_SECRETS)
+def test_heats_own_certificate_may_not_write_a_bootstrap_minted_secret(tmp_path: Path, secret_name: str) -> None:
+    result = heat_own_certificate_without_platform_leaves(tmp_path, secret_name)
+    assert result.returncode != 0, result.stdout[:500]
+    assert "a Secret a bootstrap Job or password hook mints" in result.stderr, result.stderr
+    assert f'heat.clientCertificate.secretName is "{secret_name}"' in result.stderr, result.stderr
+
+
+def test_the_bootstrap_jobs_literal_secret_names_are_the_ones_the_parent_refuses(adopter: list[dict]) -> None:
+    """The `nats-auth*` and `iam-keys` names are literals in `platform`'s Job, so the parent keeps a list.
+
+    That list is only honest while it equals what the Job posts. This reads the
+    posted bodies off the render and holds them to the five names the cases above
+    refuse; a sixth minted Secret, or a rename, reddens it.
+    """
+    posted: set[str] = set()
+    for document in adopter:
+        if document.get("kind") != "Job":
+            continue
+        for container in document["spec"]["template"]["spec"]["containers"]:
+            script = "".join(str(a) for a in container.get("args", []))
+            posted.update(re.findall(r'"metadata":\{"name":"([a-z0-9-]+)"\}', script))
+    assert {"valkey-password", "nats-auth", "nats-auth-gateway", "nats-auth-audit", "iam-keys"} <= posted, posted
+    # The two names the platform VALUES carry (`valkey.passwordSecret.name`, `bootstrap.adminToken.secretName`).
+    literal = posted - {"valkey-password", "admin-bootstrap-token"}
+    assert literal == {"nats-auth", "nats-auth-gateway", "nats-auth-audit", "iam-keys"}, posted
+
+
 # ── review of chart#161, F2: the heat-db presenter clause reads `heat.heatDb.enabled` ──
 #
 # With the lease store off, heat never dials heat-db, so a verifying heat-db with
