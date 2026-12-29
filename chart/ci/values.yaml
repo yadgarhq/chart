@@ -48,6 +48,14 @@
 # the client leaves that clause asks for (B-U6 PART 2):
 # `gateway.clientCertificate.secret` for iam, `iam.iamDb.tls.clientCertSecret`
 # for iam-db.
+# THE ESTATE'S HOSTNAME, A RESERVED TEST NAME (ADR-0808; web P11, yaadgaar 1050).
+# With `ui.enabled` true the ui chart refuses a render that carries no hostname
+# (web W4), so a fixture that leaves `global.hostname` empty would redden every
+# `-f chart/ci/values.yaml` render the day the flag flips. `.test` is reserved
+# by RFC 6761 and never resolves, so this names no real host.
+global:
+  hostname: yadgar.example.test
+
 gateway:
   clientCertificate:
     secret: gateway-client-tls
