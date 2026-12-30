@@ -207,6 +207,11 @@ agent-prompt-db:
   tls:
     enabled: true
     clientAuth: "off"
+  # agent-prompt-db retention.tombstoneDays: how long a soft-deleted prompt
+  # survives (ADR-1721, no default). agent-prompt-db 0.2.1 declares it optional;
+  # the AP8 release (yaadgaar 1033) requires it.
+  retention:
+    tombstoneDays: 30
 block:
   tls:
     enabled: true
