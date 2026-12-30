@@ -524,6 +524,13 @@ memory-db:
     clientCaSecretKey: ca.crt
   projectValidation:
     orgGrants: "counting"
+  # memory-db retention (ADR-1719 BGQ5, ADR-1721 tombstones; ADR-1720, ADR-1841
+  # claims): R-b, no default in the memory-db chart. Set here first, as ADR-1851
+  # step 2, before memory-db requires both (step 3). 30 days each, the value the
+  # estate states for task-db's and block-db's retention windows.
+  retention:
+    claimDays: 30
+    tombstoneDays: 30
 
 # THE AGENT-PROMPT, BLOCK AND AUDIT PAIRS (P7 and audit P7). Each pair moves
 # together, as above:

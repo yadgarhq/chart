@@ -6303,6 +6303,12 @@ ADOPTER_ONLY_KEYS = {
     # (ADR-1721); the AP8 release requires it. The parent's `values.yaml` must
     # not write it.
     "agent-prompt-db.retention.tombstoneDays",
+    # ADR-1851 step 2 for memory M21 (yaadgaar 1432): `memory-db` 0.6.6
+    # (memory-db#41) declares `retention.claimDays` and `retention.tombstoneDays`,
+    # optional, no default (ADR-1721, ADR-1841); step 3 requires both. The
+    # parent's `values.yaml` must not write them.
+    "memory-db.retention.claimDays",
+    "memory-db.retention.tombstoneDays",
     # BACKGROUND P13, K-8's CONTRACT STEP (chart#161 was the expand; yaadgaar
     # #1048 step 5): the heat pair's switches, modes, authorities and client
     # leaves, and heat's `heatDb.enabled` dial, move here from
@@ -8009,6 +8015,8 @@ assert RETENTION_KEYS == {
     "block-db.retention.tombstoneDays",
     "block-db.retention.claimDays",
     "agent-prompt-db.retention.tombstoneDays",
+    "memory-db.retention.claimDays",
+    "memory-db.retention.tombstoneDays",
 }, sorted(RETENTION_KEYS)
 
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background P13, K-8's
