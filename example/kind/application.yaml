@@ -263,6 +263,8 @@ spec:
             clientAuth: "required"
             clientCaSecret: agent-prompt-db-tls
             clientCaSecretKey: ca.crt
+          retention:
+            tombstoneDays: 30
         block:
           tls:
             enabled: true
