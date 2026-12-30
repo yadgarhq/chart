@@ -1009,6 +1009,19 @@ whether or not the hop's `tls.enabled` is on.
 {{- $clientSecrets = append $clientSecrets (dict "key" "memory.queue.tls.clientCertSecret" "name" $memoryQueueCallerSecret "runs" true "expect" "memory-caller" "gate" "queue's caller gate (MEMORY on EnqueueWrite) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
+memory M19's FOURTH dial (yaadgaar #1434): `memory.embed.tls.clientCertSecret`,
+the leaf `memory` presents to `embed`. `embed` admits `memory-caller`, the same
+leaf as memory's other dials. The parent gathers the key BEFORE the memory
+release declares it (the tripwire, chart#152), so the read goes through
+`default dict` and a memory without the key reads empty and adds nothing.
+`"runs" true` like the other memory dials. `"gate" ""` like `memory.tag`: the
+embed server's own caller gate is not asserted from here.
+*/}}
+{{- $memoryEmbedCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).embed).tls).clientCertSecret -}}
+{{- if $memoryEmbedCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "memory.embed.tls.clientCertSecret" "name" $memoryEmbedCallerSecret "runs" true "expect" "memory-caller" "gate" "") -}}
+{{- end -}}
+{{/*
 P7 ADDS `agent-prompt.agentPromptDb.tls.clientCertSecret` and
 `block.blockDb.tls.clientCertSecret`, the leaves `agent-prompt` and `block`
 present to their `-db` modules (`agent-prompt-client-tls`, CN
