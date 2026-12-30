@@ -411,10 +411,15 @@ API_VERSIONS = tuple(
 # ServiceAccount 21 -> 23, PodDisruptionBudget 18 -> 20, ScaledObject
 # 17 -> 18, MariaDB 7 -> 8, 162 -> 174 objects. Measured 2026-12-29 on helm
 # 3.18.4.
+#
+# `platform` 0.3.5 (platform release at v0.3.5, 108e9b8) adds two leaves
+# (`rank-client-tls`, `embed-client-tls`): Certificate 33 -> 35, 174 -> 176
+# objects, no other kind moves. The Valkey ingress lines it also adds change an
+# existing NetworkPolicy and add no object. Measured 2026-12-30 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
-    "Certificate": 33,
+    "Certificate": 35,
     "Cluster": 1,
     "ConfigMap": 5,
     "Database": 1,
@@ -435,7 +440,7 @@ ADOPTER_EXPECTED = {
     "ServiceAccount": 23,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 174
+ADOPTER_OBJECTS = 176
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -507,7 +512,9 @@ OBJECTS_PER_PROBE_JOB = 4
 # DISTINCT and six hours from its neighbour, so at most one service restarts per
 # renewal instant.
 #
-# THIRTY-THREE OBJECTS AND THIRTY-TWO VALUES since background P13's `platform`
+# THIRTY-FIVE OBJECTS AND THIRTY-FOUR VALUES since `platform` 0.3.5 added the
+# two leaves `rank-client-tls` and `embed-client-tls` on `912h` and `918h`; it
+# was thirty-three and thirty-two since background P13's `platform`
 # 0.3.4 added the three heat leaves on `894h`, `900h` and `906h` (thirty and
 # twenty-nine before it, from audit P7's three audit leaves on `876h`, `882h`
 # and `888h`), and the
@@ -516,7 +523,7 @@ OBJECTS_PER_PROBE_JOB = 4
 # year against a ten-year duration — and nothing mounts it as a serving or client
 # credential, so its renewal re-signs with the same key rather than restarting a
 # service. The set is scoped to the Certificates that are not `isCA`.
-CERTIFICATES_AT_R5 = 33
+CERTIFICATES_AT_R5 = 35
 LADDER = {
     "720h",
     "726h",
@@ -556,6 +563,9 @@ LADDER = {
     "894h",
     "900h",
     "906h",
+    # `platform` 0.3.5: `rank-client-tls` and `embed-client-tls`.
+    "912h",
+    "918h",
 }
 
 # THE PROBE/TOGGLE PAIRS, AND WHY THIS RENDER IS WHERE THEY BECOME ASSERTABLE.
@@ -4284,7 +4294,7 @@ def test_a_sixteenth_certificate_reddens_the_ladder_gate(tmp_path: Path) -> None
         adopter_render("-f", str(values)), CERTIFICATES_AT_R5, LADDER
     )
     assert failures, "an extra Certificate did not redden the ladder gate"
-    assert "expected 33 Certificate objects, found 34" in "\n".join(failures), failures
+    assert "expected 35 Certificate objects, found 36" in "\n".join(failures), failures
 
 
 def test_two_leaves_sharing_a_rung_redden_the_ladder_gate(tmp_path: Path) -> None:
