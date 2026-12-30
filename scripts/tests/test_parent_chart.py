@@ -3585,6 +3585,54 @@ def test_memorys_own_leaf_on_the_queue_hop_renders(tmp_path: Path) -> None:
     assert render(str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
 
 
+# memory M19's FOURTH dial (yaadgaar #1434): `memory.embed.tls.clientCertSecret`,
+# the leaf `memory` presents to `embed`. The parent gathers it BEFORE the memory
+# release declares it (the tripwire, chart#152), so the memory pinned in this
+# chart (0.3.2) has no such key and its schema refuses it. These cases vendor a
+# memory whose schema declares the key, the shape the next release has, and
+# render the parent over it. The gather reads through `default dict`, so a
+# memory without the key still renders (every other test in this file).
+MEMORY_EMBED_SCHEMA_WAS = '            "caSecretKey": {},\n            "domain": {}\n'
+MEMORY_EMBED_SCHEMA_NOW = '            "caSecretKey": {},\n            "domain": {},\n            "clientCertSecret": {}\n'
+MEMORY_EMBED_HOP = "memory:\n  embed:\n    tls:\n      clientCertSecret: %s\n"
+
+
+def memory_embed_render(tmp_path: Path, name: str, leaf: str) -> subprocess.CompletedProcess[str]:
+    copy = tmp_path / "vendored"
+    copy.mkdir()
+    copy = copy / "chart"
+    shutil.copytree(CHART, copy)
+    chart_with_a_vendored_member_rewritten_in_place(
+        copy, "memory/values.schema.json", MEMORY_EMBED_SCHEMA_WAS, MEMORY_EMBED_SCHEMA_NOW, "memory"
+    )
+    values = overlay(tmp_path / name, MEMORY_EMBED_HOP % leaf)
+    return helm("template", "yadgar", str(copy), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+
+
+def test_memorys_embed_leaf_whose_common_name_embed_does_not_admit_refuses(tmp_path: Path) -> None:
+    """Another module's leaf on memory's embed key rendered exit 0 before the parent gathered the key."""
+    result = memory_embed_render(tmp_path, "memory-embed-tags-leaf.yaml", "tag-client-tls")
+    assert result.returncode != 0, result.stdout
+    assert 'memory.embed.tls.clientCertSecret names the Secret "tag-client-tls"' in result.stderr, result.stderr
+    assert '"tag-caller"' in result.stderr, result.stderr
+    assert '"memory-caller"' in result.stderr, result.stderr
+
+
+def test_a_typo_in_memorys_embed_client_secret_refuses_against_the_leaf_map(tmp_path: Path) -> None:
+    """PART 1 gathers the embed key too: a name that is not a leaf refuses."""
+    result = memory_embed_render(tmp_path, "memory-embed-typo.yaml", "memroy-client-tls")
+    assert result.returncode != 0, result.stdout
+    assert "memory.embed.tls.clientCertSecret" in result.stderr, result.stderr
+    assert '"memroy-client-tls"' in result.stderr, result.stderr
+    assert "is not a key of platform.certificates.leaves" in result.stderr, result.stderr
+
+
+def test_memorys_own_leaf_on_the_embed_key_renders(tmp_path: Path) -> None:
+    """The green half: `memory-client-tls` (CN `memory-caller`) on the embed key renders."""
+    result = memory_embed_render(tmp_path, "memory-embed-own-leaf.yaml", "memory-client-tls")
+    assert result.returncode == 0, result.stderr
+
+
 def test_a_bring_your_own_cache_with_a_custom_tag_valkey_client_secret_has_no_false_refusal(tmp_path: Path) -> None:
     """`tag.valkey` carries `"runs" $valkeyRuns`: with `platform.valkey.create: false` the name is the adopter's own."""
     values = overlay(
