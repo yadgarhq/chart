@@ -3597,14 +3597,34 @@ MEMORY_EMBED_SCHEMA_NOW = '            "caSecretKey": {},\n            "domain":
 MEMORY_EMBED_HOP = "memory:\n  embed:\n    tls:\n      clientCertSecret: %s\n"
 
 
+def memory_declares_embed_client_cert(copy: Path) -> bool:
+    """Whether the vendored memory tarball's schema declares `embed.tls.clientCertSecret`.
+
+    Read from the parsed schema at `embed.tls`, not by text search: the key also
+    appears under `queue.tls`, so a substring test would answer yes for 0.3.2.
+    """
+    tarballs = sorted(copy.glob("charts/memory-[0-9]*.tgz"))
+    assert len(tarballs) == 1, [path.name for path in tarballs]
+    with tarfile.open(tarballs[0], "r:gz") as archive:
+        schema = json.loads(archive.extractfile("memory/values.schema.json").read())
+    return "clientCertSecret" in schema["properties"]["embed"]["properties"]["tls"]["properties"]
+
+
 def memory_embed_render(tmp_path: Path, name: str, leaf: str) -> subprocess.CompletedProcess[str]:
     copy = tmp_path / "vendored"
     copy.mkdir()
     copy = copy / "chart"
     shutil.copytree(CHART, copy)
-    chart_with_a_vendored_member_rewritten_in_place(
-        copy, "memory/values.schema.json", MEMORY_EMBED_SCHEMA_WAS, MEMORY_EMBED_SCHEMA_NOW, "memory"
-    )
+    # IDEMPOTENT (yaadgaar 1441): a memory that already declares the key (the
+    # release after the pinned 0.3.2, or a candidate vendored by `pre_pin_parent`)
+    # needs no rewrite, and the WAS text occurs 0 times in it. Rewrite only when
+    # the key is absent, then assert the key is declared either way, so the
+    # refusals below can never come from the schema instead of the parent gather.
+    if not memory_declares_embed_client_cert(copy):
+        chart_with_a_vendored_member_rewritten_in_place(
+            copy, "memory/values.schema.json", MEMORY_EMBED_SCHEMA_WAS, MEMORY_EMBED_SCHEMA_NOW, "memory"
+        )
+    assert memory_declares_embed_client_cert(copy), "the vendored memory schema must declare embed.tls.clientCertSecret"
     values = overlay(tmp_path / name, MEMORY_EMBED_HOP % leaf)
     return helm("template", "yadgar", str(copy), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
 
