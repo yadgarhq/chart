@@ -523,7 +523,6 @@ memory-db:
     clientCaSecret: memory-db-tls
     clientCaSecretKey: ca.crt
   projectValidation:
-    mode: "enforcing"
     orgGrants: "counting"
 
 # THE AGENT-PROMPT, BLOCK AND AUDIT PAIRS (P7 and audit P7). Each pair moves
