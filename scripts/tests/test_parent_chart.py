@@ -6074,6 +6074,11 @@ ADOPTER_ONLY_KEYS = {
     # (ADR-1841); task-db#217 makes it required. The parent's `values.yaml`
     # must not write it.
     "task-db.retention.claimDays",
+    # Background B4, the same K-8 "fixture" step (ADR-1851 step 2): `task-db`
+    # 0.15.4 (task-db#238) declares `retention.tombstoneDays`, optional, 1-3650
+    # (ADR-1721); task-db#237 makes it required. The parent's `values.yaml`
+    # must not write it.
+    "task-db.retention.tombstoneDays",
     # Background B2, the same K-8 "fixture" step (ADR-1851 step 2):
     # `project-db` 0.11.6 (project-db#200) declares `retention.claimDays`, R-b
     # with no default (ADR-1841); the B2 release makes it required. The
@@ -7909,6 +7914,7 @@ assert AGENT_PROMPT_DIAL_KEYS == {
 RETENTION_KEYS = {key for key in ADOPTER_ONLY_KEYS if ".retention." in key}
 assert RETENTION_KEYS == {
     "task-db.retention.claimDays",
+    "task-db.retention.tombstoneDays",
     "project-db.retention.claimDays",
     "block-db.retention.tombstoneDays",
     "block-db.retention.claimDays",
