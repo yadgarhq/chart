@@ -954,3 +954,16 @@ def test_a_gateway_that_enforces_more_than_memory_db_is_not_refused(tmp_path: Pa
     """Only the exposing direction is refused: memory-db `counting` serves owner-only."""
     result = project_validation_render(tmp_path, "gateway-stricter", project_validation_values("counting", "enforcing"))
     assert result.returncode == 0, result.stderr
+
+
+# yaadgaar #1170: memory-db 0.6.4 made `projectValidation.mode` optional and
+# ignored (memory-db#38). The parent's own values files must not set it, so the
+# parent stops being the last writer of a key with no meaning.
+@pytest.mark.parametrize("values_file", ["chart/values.yaml", "example/values.yaml"])
+def test_the_parent_values_do_not_set_memory_db_project_validation_mode(values_file: str) -> None:
+    import yaml
+
+    values = yaml.safe_load((CHART.parent / values_file).read_text())
+    project_validation = (values.get("memory-db") or {}).get("projectValidation") or {}
+    assert "mode" not in project_validation, project_validation
+    assert "orgGrants" in project_validation, project_validation

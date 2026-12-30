@@ -210,10 +210,10 @@ tag-db:
 # module's are (`example/values.yaml`, the two example Applications,
 # `chart/ci/values.yaml`), so the parent is never their tenth writer. This
 # file keeps what is not a TLS switch: `autoscaling.enabled`,
-# `memory-db.database.create`, and `memory-db.projectValidation` (ADR-1672,
-# MO17 (a)): `mode` is `enforcing`, because the gateway resolves every name
-# against the registry since 0.17.0 and keeps no `mode` of its own; `orgGrants`
-# is the gateway's own value, its chart default `counting`. With either one
+# `memory-db.database.create`, and `memory-db.projectValidation.orgGrants`
+# (ADR-1672, MO17 (a)): `orgGrants` is the gateway's own value, its chart default
+# `counting`. memory-db takes no `mode` key: 0.6.4 ignores it (memory-db#38),
+# and the PROJECT arm is on only when `orgGrants` is `enforcing`. With
 # `counting`, memory-db serves a PROJECT memory to its owner only. Move
 # `orgGrants` with `gateway.projectValidation.orgGrants` (yaadgaar #1145).
 memory:
@@ -225,7 +225,6 @@ memory-db:
   database:
     create: true
   projectValidation:
-    mode: "enforcing"
     orgGrants: "counting"
 # ─── the agent-prompt, block and audit pairs (P7 and audit P7, K-8 CONTRACT) ──
 #
