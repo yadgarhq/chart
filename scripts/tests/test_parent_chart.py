@@ -75,6 +75,7 @@ Run: python3 -m pytest scripts/tests/ -q
 from __future__ import annotations
 
 import collections
+import http.client
 import json
 import os
 import re
@@ -6913,6 +6914,7 @@ PARENT_REPOSITORY = "yadgarhq/charts/yadgar"
 
 REGISTRY_ATTEMPTS = 3
 REGISTRY_BACKOFF_SECONDS = 2.0
+RETRY_AFTER_CAP_SECONDS = 30.0
 MAX_TAG_PAGES = 100
 NEXT_PAGE = re.compile(r'<([^>]*)>\s*;[^,]*\brel="?next"?', re.IGNORECASE)
 
@@ -6930,10 +6932,24 @@ class RegistryLinkRefused(Exception):
 
 
 def unanswered(error: BaseException) -> bool:
-    """A transport fault (DNS, reset, timeout, 5xx) rather than an answer. PURE."""
+    """A transport fault (DNS, reset, timeout, 5xx, 429, truncated body) rather than an answer. PURE."""
     if isinstance(error, urllib.error.HTTPError):
-        return error.code >= 500
+        return error.code >= 500 or error.code == 429  # 429 is the registry's rate limit, not a verdict
+    if isinstance(error, http.client.IncompleteRead):
+        return True  # a body cut off mid-transfer; HTTPException, not OSError
     return isinstance(error, OSError)  # URLError, socket.gaierror and TimeoutError are all OSError
+
+
+def pause_for(error: BaseException, attempt: int) -> float:
+    """Seconds to wait after failed `attempt`: the backoff, or a 429's `Retry-After` when longer, capped. PURE."""
+    seconds = REGISTRY_BACKOFF_SECONDS * attempt
+    if isinstance(error, urllib.error.HTTPError) and error.code == 429:
+        try:
+            asked = float(error.headers.get("Retry-After") or "")
+        except ValueError:
+            return seconds
+        seconds = max(seconds, min(asked, RETRY_AFTER_CAP_SECONDS))  # NaN loses the max, so it falls back to the backoff
+    return seconds
 
 
 def published_versions(repository: str = PARENT_REPOSITORY, pause=time.sleep) -> list[str]:
@@ -6946,7 +6962,10 @@ def published_versions(repository: str = PARENT_REPOSITORY, pause=time.sleep) ->
     before any request, so the bearer token is never sent to another host.
 
     A registry that does not answer is tried `REGISTRY_ATTEMPTS` times with a growing pause,
-    then REFUSES with `RegistryUnreachable`. FAIL-CLOSED: never a skip and never an empty
+    then REFUSES with `RegistryUnreachable`. A 429 and a truncated body (`IncompleteRead`)
+    count as not answering (task 626); a 429 `Retry-After` lengthens the pause, capped at
+    `RETRY_AFTER_CAP_SECONDS`. The worst case stays bounded by the attempts times the
+    per-request timeout; the DNS lookup is outside that timeout. FAIL-CLOSED: never a skip and never an empty
     listing, so a missing published parent cannot pass. A wrong answer or a 4xx is raised
     at once and untouched.
     """
@@ -6974,7 +6993,7 @@ def published_versions(repository: str = PARENT_REPOSITORY, pause=time.sleep) ->
                 raise
             last = error
             if attempt < REGISTRY_ATTEMPTS:
-                pause(REGISTRY_BACKOFF_SECONDS * attempt)
+                pause(pause_for(error, attempt))
     raise RegistryUnreachable(
         f"registry unreachable: {GHCR} did not answer for {repository} in {REGISTRY_ATTEMPTS} attempts; "
         f"last error {last!r}. This is the network, not the chart; rerun the job."
@@ -7096,7 +7115,55 @@ def test_a_registry_that_never_answers_fails_naming_the_registry(monkeypatch: py
     with pytest.raises(RegistryUnreachable, match=r"registry unreachable.*ghcr\.io.*3 attempts.*-5"):
         published_versions(pause=pauses.append)
     assert registry.calls == 3, "bounded: exactly three attempts, not one and not unbounded"
-    assert len(pauses) == 2 and 0 < pauses[0] < pauses[1], "backs off between attempts, not after the last"
+    assert pauses == [2.0, 4.0], "backs off between attempts, not after the last, and the literals are pinned"
+
+
+def a_429(retry_after: str | None) -> urllib.error.HTTPError:
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    return urllib.error.HTTPError("https://ghcr.io/token", 429, "slow down", headers, None)
+
+
+def test_a_429_is_retried_with_the_backoff_then_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = FakeRegistry([a_429(None), FakeResponse({"token": "t"}), FakeResponse({"tags": ["0.3.8"]})])
+    pauses: list[float] = []
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    assert published_versions(pause=pauses.append) == ["0.3.8"]
+    assert pauses == [2.0]
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "pause"),
+    [("7", 7.0), ("1", 2.0), ("86400", 30.0), ("soon", 2.0), ("-5", 2.0), ("nan", 2.0)],
+    ids=["honoured", "never-below-the-backoff", "capped", "unparsable", "negative", "nan"],
+)
+def test_a_429_retry_after_is_honoured_and_capped(monkeypatch: pytest.MonkeyPatch, retry_after: str, pause: float) -> None:
+    registry = FakeRegistry([a_429(retry_after), FakeResponse({"token": "t"}), FakeResponse({"tags": ["0.3.8"]})])
+    pauses: list[float] = []
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    published_versions(pause=pauses.append)
+    assert pauses == [pause]
+
+
+def test_a_registry_that_always_answers_429_refuses_never_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = FakeRegistry([a_429("1")] * 10)
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    with pytest.raises(RegistryUnreachable, match=r"registry unreachable.*3 attempts.*429"):
+        published_versions(pause=lambda seconds: None)
+    assert registry.calls == 3
+
+
+def test_a_truncated_body_is_retried_then_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = FakeRegistry([http.client.IncompleteRead(b"{", 50), FakeResponse({"token": "t"}), FakeResponse({"tags": ["0.3.8"]})])
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    assert published_versions(pause=lambda seconds: None) == ["0.3.8"]
+
+
+def test_a_body_that_is_always_truncated_refuses_never_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = FakeRegistry([http.client.IncompleteRead(b"{", 50)] * 10)
+    monkeypatch.setattr(urllib.request, "urlopen", registry)
+    with pytest.raises(RegistryUnreachable, match=r"registry unreachable.*IncompleteRead"):
+        published_versions(pause=lambda seconds: None)
+    assert registry.calls == 3
 
 
 def test_a_registry_that_answers_on_the_last_attempt_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
