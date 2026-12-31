@@ -1112,13 +1112,9 @@ def test_a_dollar_inside_a_nats_json_string_is_not_rewritten(renders):
     """A nats.conf string holding "a: $b" parses, and the string is kept as written.
 
     The string is written into the RENDERED ConfigMap, as the not-JSON case below
-    does. Yaadgaar 597 refuses the key this probe used: `nats.config.merge` now
-    takes only `authorization` (exactly the chart's own block) and
-    `allow_non_tls`, and a `ca_file` must be a plain absolute path. A free string
-    can still reach nats.conf through a non-bool `allow_non_tls` (refused only
-    when `clientAuth` is `required`) and through the block merges
-    (`nats.config.<block>.merge`); both are open holes
-    (yaadgaar 592, 660), so this test does not pin itself to either. The
+    does. No values route writes it: `platform` 0.4.1 (yaadgaar 660) takes only a
+    bool `allow_non_tls`, holds every `nats.config.<block>.merge` to an empty
+    allowlist, and merges only labels and annotations into the ConfigMap. The
     property under test is the parser's: `nats_conf` keeps a `$` inside a string.
     """
     documents = copied(renders)
@@ -1129,6 +1125,17 @@ def test_a_dollar_inside_a_nats_json_string_is_not_rewritten(renders):
     assert isinstance(conf, dict), conf
     assert conf["foo"] == "a: $b"
     assert gate(documents)[1] == []
+
+
+def test_an_escaped_quote_in_a_nats_json_string_does_not_end_the_string():
+    """A `\\"` inside a string stays in the string, so a `$` after it is not rewritten.
+
+    Without the backslash branch of `nats_conf` the escaped quote ends the string,
+    the `$b` after it is read as a bare nats variable and quoted, and the text
+    stops being JSON. PURE: no render is needed to pin the parser.
+    """
+    conf = nats_conf('{"foo": "x\\": $b", "bar": "y\\\\"}')
+    assert conf == {"foo": 'x": $b', "bar": "y\\"}
 
 
 def test_a_nats_conf_that_is_not_json_fails_with_a_named_problem(renders):
