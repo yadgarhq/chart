@@ -117,7 +117,7 @@ dependencies:
     version: 0.1.12
     repository: oci://ghcr.io/yadgarhq/charts
   - name: heat
-    version: 0.1.16
+    version: 0.1.17
     repository: oci://ghcr.io/yadgarhq/charts
   - name: heat-db
     version: 0.1.13
