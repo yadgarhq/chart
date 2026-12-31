@@ -87,7 +87,7 @@ dependencies:
     version: 0.16.3
     repository: oci://ghcr.io/yadgarhq/charts
   - name: tag
-    version: 0.1.12
+    version: 0.1.13
     repository: oci://ghcr.io/yadgarhq/charts
   - name: tag-db
     version: 0.1.13
