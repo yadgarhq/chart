@@ -432,6 +432,14 @@ iam-db:
     enabled: true
   database:
     create: true
+    # THE ENGINE'S IDENTITY IS CHECKED, not only encrypted to (yaadgaar #185).
+    # `iam-db-mariadb` is a SAN of the operator's `iam-db-mariadb-server-cert`, and the
+    # operator's `-ca-bundle` Secret (key `ca.crt`, old and new CA through a
+    # rotation) is what that certificate is checked against. An engine you run
+    # yourself sets `create: false` and states its own mode and authority.
+    sslMode: verify-identity
+    sslCaSecret: iam-db-mariadb-ca-bundle
+    sslCaSecretKey: ca.crt
   # WHAT THIS SERVICE SERVES, iam's own `iamDb.tls.enabled` dial above.
   tls:
     enabled: true
@@ -444,6 +452,14 @@ project-db:
     enabled: true
   database:
     create: true
+    # THE ENGINE'S IDENTITY IS CHECKED, not only encrypted to (yaadgaar #185).
+    # `project-db-mariadb` is a SAN of the operator's `project-db-mariadb-server-cert`, and the
+    # operator's `-ca-bundle` Secret (key `ca.crt`, old and new CA through a
+    # rotation) is what that certificate is checked against. An engine you run
+    # yourself sets `create: false` and states its own mode and authority.
+    sslMode: verify-identity
+    sslCaSecret: project-db-mariadb-ca-bundle
+    sslCaSecretKey: ca.crt
   tls:
     enabled: true
     # ledger 1616: required, as on the live estate. See iam's comment above.
@@ -459,6 +475,14 @@ task-db:
     enabled: true
   database:
     create: true
+    # THE ENGINE'S IDENTITY IS CHECKED, not only encrypted to (yaadgaar #185).
+    # `task-db-mariadb` is a SAN of the operator's `task-db-mariadb-server-cert`, and the
+    # operator's `-ca-bundle` Secret (key `ca.crt`, old and new CA through a
+    # rotation) is what that certificate is checked against. An engine you run
+    # yourself sets `create: false` and states its own mode and authority.
+    sslMode: verify-identity
+    sslCaSecret: task-db-mariadb-ca-bundle
+    sslCaSecretKey: ca.crt
   tls:
     enabled: true
     # ledger 1616: required, as on the live estate. See iam's comment above.

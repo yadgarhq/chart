@@ -1248,7 +1248,7 @@ def test_a_dial_that_requires_tls_of_a_cr_that_does_not_is_named(renders, tls):
         spec["tls"] = tls
     _, problems = mariadb_gate(documents)
     assert problems == [
-        f"project-db: {MARIADB_TLS_MISMATCH}: DB_SSL_MODE is 'required' and the MariaDB CR spec.tls.required is false "
+        f"project-db: {MARIADB_TLS_MISMATCH}: DB_SSL_MODE is 'verify-identity' and the MariaDB CR spec.tls.required is false "
         "(project-db.database.sslMode)"
     ]
 

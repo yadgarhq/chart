@@ -10049,3 +10049,85 @@ def test_a_tag_pdb_that_drifts_from_the_db_charts_is_named(adopter: list[dict]) 
     pdb = next(d for d in drifted if d["kind"] == "PodDisruptionBudget" and d["metadata"]["name"] == "tag")
     pdb["spec"] = {**{k: v for k, v in pdb["spec"].items() if k != "maxUnavailable"}, "minAvailable": 1}
     assert pdb_spec(drifted, "tag") != pdb_spec(adopter, "tag-db"), pdb_spec(drifted, "tag")
+
+
+# ─── the -db → MariaDB hops verify the engine's identity (yaadgaar #185) ───────
+
+# THE THREE MODULES WHOSE ENGINE THE MARIADB OPERATOR ISSUES A CERTIFICATE FOR.
+# Each `-db` chart dials `database.host` (`<module>-mariadb`), a SAN of the
+# operator's `<module>-mariadb-server-cert` (read-only check on kind-yadgar,
+# 2027-01-01: SANs `<host>`, `<host>.yadgar`, `<host>.yadgar.svc`,
+# `<host>.yadgar.svc.cluster.local`, the -primary/-secondary and
+# `*.<host>-internal` forms, and `localhost`). The CA it is checked against is
+# the operator's `<host>-ca-bundle` Secret, key `ca.crt`.
+MARIADB_VERIFIED_MODULES = ("iam-db", "task-db", "project-db")
+VERIFIED_MODE = "verify-identity"
+
+
+def engine_ca_failures(documents: list[dict], module: str) -> list[str]:
+    """What the `-db` Deployment says about its engine's identity, as failures. PURE."""
+    found = [d for d in documents if d["kind"] == "Deployment" and d["metadata"]["name"] == module]
+    if len(found) != 1:
+        return [f"{module}: expected one Deployment, found {len(found)}"]
+    pod = found[0]["spec"]["template"]["spec"]
+    env = {
+        e["name"]: e.get("value")
+        for c in pod["containers"]
+        for e in c.get("env", [])
+        if "value" in e
+    }
+    host = f"{module}-mariadb"
+    failures = []
+    if env.get("DB_SSL_MODE") != VERIFIED_MODE:
+        failures.append(f"{module}: DB_SSL_MODE is {env.get('DB_SSL_MODE')!r}, want {VERIFIED_MODE!r}")
+    if env.get("DB_HOST") != host:
+        failures.append(f"{module}: DB_HOST is {env.get('DB_HOST')!r}, want the server certificate SAN {host!r}")
+    if not env.get("DB_SSL_CA_FILE"):
+        failures.append(f"{module}: DB_SSL_CA_FILE is not set, so the mode checks public roots only")
+    mounted = [
+        v["secret"]
+        for v in pod.get("volumes", [])
+        if v.get("secret", {}).get("secretName") == f"{host}-ca-bundle"
+    ]
+    if not mounted:
+        failures.append(f"{module}: no volume mounts the Secret {host}-ca-bundle")
+    elif [i["key"] for s in mounted for i in s.get("items", [])] != ["ca.crt"]:
+        failures.append(f"{module}: the {host}-ca-bundle volume does not select the key ca.crt")
+    return failures
+
+
+def test_the_default_render_verifies_every_mariadb_engine(adopter: list[dict]) -> None:
+    for documents in (adopter, render(str(CHART), *API_VERSIONS, "-f", str(EXPLICIT_TLS))):
+        for module in MARIADB_VERIFIED_MODULES:
+            assert engine_ca_failures(documents, module) == [], module
+
+
+@pytest.mark.parametrize("source", ["example/application.yaml", "example/kind/application.yaml"])
+def test_the_parent_examples_never_weaken_the_verified_engine_hop(source: str) -> None:
+    """The examples inherit the defaults; a `database` block they state must not loosen them."""
+    values = application(REPO / source)["spec"]["source"]["helm"]["valuesObject"]
+    for module in MARIADB_VERIFIED_MODULES:
+        database = (values.get(module) or {}).get("database") or {}
+        assert database.get("sslMode", VERIFIED_MODE) == VERIFIED_MODE, (source, module)
+        assert database.get("sslCaSecret", f"{module}-mariadb-ca-bundle") == f"{module}-mariadb-ca-bundle", (source, module)
+
+
+def test_a_verify_ca_mode_reddens_the_engine_gate(adopter: list[dict]) -> None:
+    """THE RED CASE: `verify-ca` (which the binary refuses at boot) is named."""
+    drifted = json.loads(json.dumps(adopter))
+    deployment = next(d for d in drifted if d["kind"] == "Deployment" and d["metadata"]["name"] == "task-db")
+    for container in deployment["spec"]["template"]["spec"]["containers"]:
+        for variable in container.get("env", []):
+            if variable["name"] == "DB_SSL_MODE":
+                variable["value"] = "verify-ca"
+    assert engine_ca_failures(drifted, "task-db") != []
+
+
+def test_a_wrong_ca_secret_name_reddens_the_engine_gate(adopter: list[dict]) -> None:
+    """THE RED CASE: a volume naming another Secret is named."""
+    drifted = json.loads(json.dumps(adopter))
+    deployment = next(d for d in drifted if d["kind"] == "Deployment" and d["metadata"]["name"] == "iam-db")
+    for volume in deployment["spec"]["template"]["spec"]["volumes"]:
+        if volume.get("secret", {}).get("secretName") == "iam-db-mariadb-ca-bundle":
+            volume["secret"]["secretName"] = "iam-db-mariadb-ca"
+    assert engine_ca_failures(drifted, "iam-db") != []
