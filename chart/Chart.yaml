@@ -102,7 +102,7 @@ dependencies:
     version: 0.3.4
     repository: oci://ghcr.io/yadgarhq/charts
   - name: agent-prompt-db
-    version: 0.4.2
+    version: 0.5.0
     repository: oci://ghcr.io/yadgarhq/charts
   - name: block
     version: 0.1.11
