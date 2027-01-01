@@ -44,7 +44,7 @@ happens to be. Its row:
 
 | gate | render | expected | constructed red |
 | --- | --- | --- | --- |
-| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 23 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
+| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 24 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
 
 NATS AND VALKEY ARE EDGES; MARIADB IS CHECKED AGAINST ITS CR. The gateway, iam and audit dial
 NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
@@ -180,6 +180,10 @@ ADAPTERS: dict[str, Module] = {
                         "AGENT_PROMPT",
                         "gateway.agentPrompt.host, gateway.agentPrompt.port, gateway.agentPrompt.tls.enabled",
                     ),
+                    # audit AU10 (gateway 0.24.30): the gateway's audit dial, optional
+                    # under ADR-1851 step 1 and rendered only once `gateway.audit.host`
+                    # is stated, as the parent fixtures state it (step 2).
+                    grpc("AUDIT", "gateway.audit.host, gateway.audit.port, gateway.audit.tls.enabled"),
                     Dial("url", ("NATS_URL",), "flag:NATS_TLS_ENABLED", "gateway.nats.url, gateway.nats.tls.enabled"),
                     # A TLS DIAL GOES TO 6380, NOT TO THE ADDRESS'S PORT:
                     # gateway `src/limit/valkey.rs` `const TLS_PORT: u16 = 6380`
@@ -323,7 +327,7 @@ ADAPTERS: dict[str, Module] = {
     ),
     # audit P7 (K-8 expand): `audit` dials its own `-db` and the broker (audit
     # AU6, ADR-1697), as `iam` does; `audit-db`'s MariaDB dial is in
-    # ENV_EXCLUSIONS. The pinned gateway (0.23.3) has no audit upstream, so no gateway row.
+    # ENV_EXCLUSIONS. The gateway's own audit dial is its AUDIT row above.
     "audit": Module(
         cite="audit/templates/deployment.yaml",
         workloads=(
@@ -470,6 +474,7 @@ EDGES_AT_HEAD = frozenset(
         "gateway→memory:50052",
         "gateway→block:50052",
         "gateway→agent-prompt:50052",
+        "gateway→audit:50052",
         "gateway→nats:4222",
         "gateway→valkey:6379",
         "iam→iam-db:50051",

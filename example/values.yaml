@@ -343,6 +343,19 @@ gateway:
     tls:
       enabled: true
       caSecret: agent-prompt-tls
+  # THE DIAL TO `audit` (audit AU10, K-8's fixture step; ADR-1851 step 2).
+  # gateway 0.24.30 declares these keys with no chart default and renders nothing
+  # from them until `host` is set. `port` has no default either and is required
+  # once `host` is set. The schema closes the block: state no other key.
+  # `audit` serves TLS in this fixture (`audit.tls.enabled` below), so the dial is
+  # TLS too, as for the other hops; the two ends move together. The leaf is
+  # `audit-tls`, the one `audit.tls.clientCaSecret` names.
+  audit:
+    host: audit
+    port: 50052
+    tls:
+      enabled: true
+      caSecret: audit-tls
   # THE BROKER AND CACHE DIALS THIS GATEWAY MAKES, stated at the off posture
   # for the reason given above: `platform` declares these but renders
   # neither TLS hop yet.
