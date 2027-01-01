@@ -90,7 +90,7 @@ dependencies:
     version: 0.2.3
     repository: oci://ghcr.io/yadgarhq/charts
   - name: tag-db
-    version: 0.2.1
+    version: 0.2.2
     repository: oci://ghcr.io/yadgarhq/charts
   - name: memory
     version: 0.3.11
