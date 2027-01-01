@@ -6187,6 +6187,15 @@ ADOPTER_ONLY_KEYS = {
     "gateway.agentPrompt.port",
     "gateway.agentPrompt.tls.enabled",
     "gateway.agentPrompt.tls.caSecret",
+    # Audit AU10, K-8's "fixture" step (ADR-1851 step 2): `gateway` 0.24.30
+    # declares `audit.host`, `audit.port`, `audit.tls.enabled` and
+    # `audit.tls.caSecret` with no chart default, all four optional until a later
+    # gateway release (ADR-1851 step 3) makes them required. The parent's
+    # `values.yaml` must not write them (`AUDIT_DIAL_KEYS` below).
+    "gateway.audit.host",
+    "gateway.audit.port",
+    "gateway.audit.tls.enabled",
+    "gateway.audit.tls.caSecret",
     # Background B1, K-8's "fixture" step (ADR-1851 step 2): `task-db` 0.12.5
     # (task-db#218) declares `retention.claimDays`, R-b with no default
     # (ADR-1841); task-db#217 makes it required. The parent's `values.yaml`
@@ -8116,6 +8125,18 @@ assert AGENT_PROMPT_DIAL_KEYS == {
     "gateway.agentPrompt.tls.caSecret",
 }, sorted(AGENT_PROMPT_DIAL_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (audit AU10, K-8's
+# "fixture" step): the gateway's optional dial to `audit`, which `gateway`
+# 0.24.30 declares with no chart default. A SEPARATE constant for
+# `AGENT_PROMPT_DIAL_KEYS`' reason.
+AUDIT_DIAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("gateway.audit.")}
+assert AUDIT_DIAL_KEYS == {
+    "gateway.audit.host",
+    "gateway.audit.port",
+    "gateway.audit.tls.enabled",
+    "gateway.audit.tls.caSecret",
+}, sorted(AUDIT_DIAL_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background B1 and B2,
 # K-8's "fixture" step, ADR-1851): the D9 claim replay window that `task-db`
 # 0.12.5 and `project-db` 0.11.6 declare, and that B1 and B2 require with no
@@ -8157,7 +8178,7 @@ assert HEAT_DECAY_KEYS == {"heat.decay.factor"}, sorted(HEAT_DECAY_KEYS)
 TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - RETENTION_KEYS - HEAT_DIAL_KEYS - HEAT_DECAY_KEYS
+} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - AUDIT_DIAL_KEYS - RETENTION_KEYS - HEAT_DIAL_KEYS - HEAT_DECAY_KEYS
 assert len(TLS_SWITCHES) == 32, sorted(TLS_SWITCHES)  # ruling 11's twelve, the tag pair's three (tag P6), the memory pair's four (memory P8), nine for the agent-prompt, block and audit pairs (P7) and four for the heat pair (P13)
 
 
@@ -8251,6 +8272,34 @@ def test_the_agent_prompt_dial_is_stated_in_every_adopter_source() -> None:
     for name, values in sources.items():
         assert set(value_at(values, "gateway.agentPrompt")) == {"host", "port", "tls"}, name
         assert set(value_at(values, "gateway.agentPrompt.tls")) == {"enabled", "caSecret"}, name
+    stated = {name: {k: value_at(values, k) for k in want} for name, values in sources.items()}
+    assert stated == {name: want for name in sources}, stated
+
+
+def test_the_audit_dial_is_stated_in_every_adopter_source() -> None:
+    """Audit AU10, K-8's fixture (ADR-1851 step 2): `gateway.audit` is stated in
+    `example/values.yaml`, both parent examples and `chart/ci/values.yaml` at
+    `host: audit`, `port: 50052`, `tls.enabled: true` and
+    `tls.caSecret: audit-tls`. `audit` serves TLS in every one of these sources
+    (`audit.tls.enabled`), so the dial and the listener agree. `gateway` 0.24.30
+    requires `port` once `host` is set and gives it no default, and its schema
+    closes the block, so no key beyond these four is stated.
+    """
+    sources = {
+        "example/values.yaml": yaml.safe_load(ADOPTER_VALUES.read_text()),
+        "chart/ci/values.yaml": yaml.safe_load(EXPLICIT_TLS.read_text()),
+    }
+    for name, document in parent_examples().items():
+        sources[name] = document["spec"]["source"]["helm"]["valuesObject"]
+    want = {
+        "gateway.audit.host": "audit",
+        "gateway.audit.port": 50052,
+        "gateway.audit.tls.enabled": True,
+        "gateway.audit.tls.caSecret": "audit-tls",
+    }
+    for name, values in sources.items():
+        assert set(value_at(values, "gateway.audit")) == {"host", "port", "tls"}, name
+        assert set(value_at(values, "gateway.audit.tls")) == {"enabled", "caSecret"}, name
     stated = {name: {k: value_at(values, k) for k in want} for name, values in sources.items()}
     assert stated == {name: want for name in sources}, stated
 
