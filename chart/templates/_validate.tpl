@@ -1285,7 +1285,15 @@ all-off render, which flips every `enabled` key, render these two servers.
 {{- end -}}
 
 {{- $taskTls := default dict (default dict (default dict .Subcharts.task).Values).tls -}}
-{{- if and (kindIs "string" $taskTls.clientAuth) (has $taskTls.clientAuth (list "optional" "required")) -}}
+{{/*
+yaadgaar #1497 step 2 (ADR-1918 option B, ADR-0974 parity): `task`, `project`
+and `tag` gate this clause on their own `tls.enabled` too. From task 0.8.70,
+project 0.6.20 and tag 0.2.4 each module ignores `tls.clientAuth` with its own
+TLS off and renders the constant "off", so no caller certificate is verified
+and there is nothing to present. D80's all-off render flips every `enabled`,
+the callers' dials included, over `chart/ci/values.yaml`'s `"required"`.
+*/}}
+{{- if and $taskTls.enabled (kindIs "string" $taskTls.clientAuth) (has $taskTls.clientAuth (list "optional" "required")) -}}
 {{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.gateway).Values).task).tls).enabled -}}
 {{- $callerSecret := default "" (default dict (default dict (default dict .Subcharts.gateway).Values).clientCertificate).secret -}}
 {{- if or (not $callerEnabled) (not $callerSecret) -}}
@@ -1299,7 +1307,7 @@ all-off render, which flips every `enabled` key, render these two servers.
 {{- end -}}
 
 {{- $projectTls := default dict (default dict (default dict .Subcharts.project).Values).tls -}}
-{{- if and (kindIs "string" $projectTls.clientAuth) (has $projectTls.clientAuth (list "optional" "required")) -}}
+{{- if and $projectTls.enabled (kindIs "string" $projectTls.clientAuth) (has $projectTls.clientAuth (list "optional" "required")) -}}
 {{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.gateway).Values).project).tls).enabled -}}
 {{- $callerSecret := default "" (default dict (default dict (default dict .Subcharts.gateway).Values).clientCertificate).secret -}}
 {{- if or (not $callerEnabled) (not $callerSecret) -}}
@@ -1364,7 +1372,7 @@ CLAUSES AS THE PROJECT PAIR ABOVE. `tag`'s caller in this estate today is
 `tag.tagDb.tls.clientCertSecret` (`tag-client-tls`, CN `tag-caller`).
 */}}
 {{- $tagTls := default dict (default dict (default dict .Subcharts.tag).Values).tls -}}
-{{- if and (kindIs "string" $tagTls.clientAuth) (has $tagTls.clientAuth (list "optional" "required")) -}}
+{{- if and $tagTls.enabled (kindIs "string" $tagTls.clientAuth) (has $tagTls.clientAuth (list "optional" "required")) -}}
 {{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.gateway).Values).tag).tls).enabled -}}
 {{- $callerSecret := default "" (default dict (default dict (default dict .Subcharts.gateway).Values).clientCertificate).secret -}}
 {{- if or (not $callerEnabled) (not $callerSecret) -}}
@@ -1431,7 +1439,7 @@ on its `memory` dial (gateway 0.19.0, memory M6).
 {{- end -}}
 {{- end -}}
 
-{{- if and (hasKey .Subcharts "memory") (kindIs "string" $tagTls.clientAuth) (has $tagTls.clientAuth (list "optional" "required")) -}}
+{{- if and (hasKey .Subcharts "memory") $tagTls.enabled (kindIs "string" $tagTls.clientAuth) (has $tagTls.clientAuth (list "optional" "required")) -}}
 {{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).enabled -}}
 {{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.memory).Values).tag).tls).clientCertSecret -}}
 {{- if or (not $callerEnabled) (not $callerSecret) -}}

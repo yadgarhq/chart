@@ -28,14 +28,15 @@
 # THE SIX `tls.clientAuth` KEYS BELOW, ONE PER gRPC SERVER, JOIN THE SAME
 # EXCEPTION TOO (B-P1, ledger 925), first declared in `iam` 0.9.2 / `iam-db`
 # 0.9.0 / `task` 0.6.1 / `task-db` 0.8.1 / `project` 0.2.1 / `project-db`
-# 0.5.1. THIS FILE KEEPS FOUR OF THEM (task, task-db, project, project-db) AT
-# `"off"` (iam and iam-db: below), while the examples hold them at
-# `"required"` (ledger 1616), AND THAT SPLIT IS FORCED. The shared D80 gate
-# (`d80_portability.py` in `yadgarhq/actions`) merges this file and then sets
-# every `enabled` key false, `tls.enabled` included, and each server refuses
-# a verifying `clientAuth` over a cleartext listener. `"off"` is the only value
-# that survives that render. The posture moves no object, so the renders this
-# file must match (K1, every parent example) still match.
+# 0.5.1. THIS FILE KEEPS THE `-db` SERVERS (task-db, project-db, tag-db and
+# every later pair) AT `"off"` (iam, iam-db, task, project and tag: below),
+# while the examples hold them at `"required"` (ledger 1616), AND THAT SPLIT IS
+# FORCED. The shared D80 gate (`d80_portability.py` in `yadgarhq/actions`)
+# merges this file and then sets every `enabled` key false, `tls.enabled`
+# included, and each of those servers refuses a verifying `clientAuth` over a
+# cleartext listener. `"off"` is the only value that survives that render. The
+# posture moves no object, so the renders this file must match (K1, every
+# parent example) still match.
 #
 # `iam` AND `iam-db` ARE THE TWO EXCEPTIONS, AT TLS ON AND `"required"` (K1,
 # ledger 1629, ADR-0972, ADR-0975). From iam 0.13.0 and iam-db 0.11.0, the pins
@@ -48,6 +49,15 @@
 # the client leaves that clause asks for (B-U6 PART 2):
 # `gateway.clientCertificate.secret` for iam, `iam.iamDb.tls.clientCertSecret`
 # for iam-db.
+#
+# `task`, `project` AND `tag` JOIN THEM (yaadgaar #1497 step 2, ADR-1918
+# option B). From task 0.8.70, project 0.6.20 and tag 0.2.4, the pins above,
+# each chart ignores `clientAuth` with its own TLS off and renders the
+# constant "off" (ADR-0975 parity with iam), and the parent's no-presenter
+# clause for each is gated on that module's own `tls.enabled` (ADR-0974
+# parity). So they hold `"required"` with the example's authority. Their
+# callers already present: gateway's `gateway.clientCertificate.secret` for
+# all three, and for tag also memory's `memory.tag.tls.clientCertSecret`.
 # THE ESTATE'S HOSTNAME, A RESERVED TEST NAME (ADR-0808; web P11, yaadgaar 1050).
 # With `ui.enabled` true the ui chart refuses a render that carries no hostname
 # (web W4), so a fixture that leaves `global.hostname` empty would redden every
@@ -154,7 +164,9 @@ iam-db:
 task:
   tls:
     enabled: true
-    clientAuth: "off"
+    clientAuth: "required"
+    clientCaSecret: task-tls
+    clientCaSecretKey: ca.crt
   taskDb:
     tls:
       enabled: true
@@ -172,7 +184,9 @@ task-db:
 project:
   tls:
     enabled: true
-    clientAuth: "off"
+    clientAuth: "required"
+    clientCaSecret: project-tls
+    clientCaSecretKey: ca.crt
   projectDb:
     tls:
       enabled: true
@@ -187,7 +201,9 @@ project-db:
 tag:
   tls:
     enabled: true
-    clientAuth: "off"
+    clientAuth: "required"
+    clientCaSecret: tag-tls
+    clientCaSecretKey: ca.crt
   tagDb:
     tls:
       enabled: true
@@ -205,6 +221,7 @@ memory:
   tag:
     tls:
       enabled: true
+      clientCertSecret: memory-client-tls
 memory-db:
   tls:
     enabled: true

@@ -957,17 +957,19 @@ def test_a_dial_on_the_wrong_port_is_named(sources, tmp_path):
 
 
 def test_a_dial_whose_tls_disagrees_is_named(sources, tmp_path):
-    """Ledger 892's shape: `project` serves TLS and the gateway dials it in cleartext.
+    """Ledger 892's shape: `project-db` serves TLS and `project` dials it in cleartext.
 
-    Over `ci-values`, where `project.tls.clientAuth` is "off": with "required"
-    the parent's own `validate.yaml` already refuses a caller with no leaf, so
-    the flip would prove that refusal, not this gate.
+    Over `ci-values`, where `project-db.tls.clientAuth` is "off". The hop is
+    `project`→`project-db`, not ledger 892's `gateway`→`project`, because
+    `ci-values` holds `project` at "required" since yaadgaar #1497: the
+    parent's own `validate.yaml` then refuses a caller with no leaf, so that
+    flip would prove that refusal, not this gate.
     """
-    documents = render(sources["ci-values"] + overlay(tmp_path, {"gateway": {"project": {"tls": {"enabled": False}}}}))
+    documents = render(sources["ci-values"] + overlay(tmp_path, {"project": {"projectDb": {"tls": {"enabled": False}}}}))
     _, problems = gate(documents)
     assert problems == [
-        f"gateway→project:50052: {TLS_MISMATCH}: gateway dials cleartext and project serves TLS on 50052 "
-        "(gateway.project.host, gateway.project.port, gateway.project.tls.enabled)"
+        f"project→project-db:50051: {TLS_MISMATCH}: project dials cleartext and project-db serves TLS on 50051 "
+        "(project.projectDb.host, project.projectDb.port, project.projectDb.tls.enabled)"
     ]
 
 

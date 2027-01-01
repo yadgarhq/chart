@@ -177,8 +177,9 @@ CHART = REPO / "chart"
 # PodDisruptionBudget 17 -> 19, Service 17 -> 18, ServiceAccount 18 -> 20,
 # 76 -> 83 objects. Their NetworkPolicies are off by default. Measured
 # 2026-12-29 on helm 3.18.4.
+# config 0.2.13 (config#87) drops its `audit` ConfigMap: ConfigMap 4 -> 3.
 EXPECTED = {
-    "ConfigMap": 4,
+    "ConfigMap": 3,
     "Deployment": 19,
     "Job": 1,
     "Service": 18,
@@ -429,7 +430,7 @@ ADOPTER_EXPECTED = {
     "ClientTrafficPolicy": 1,
     "Certificate": 33,
     "Cluster": 1,
-    "ConfigMap": 5,
+    "ConfigMap": 4,  # 5 -> 4, config 0.2.13 (config#87)
     "Database": 1,
     "Deployment": 20,
     "EnvoyProxy": 1,
@@ -448,7 +449,7 @@ ADOPTER_EXPECTED = {
     "ServiceAccount": 23,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 174
+ADOPTER_OBJECTS = 173  # 174 -> 173, config 0.2.13
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -2920,11 +2921,11 @@ def test_the_iam_and_iam_db_no_presenter_clauses_are_gated_on_their_own_tls_enab
     raises before the parent's collected refusals print, so the render test
     above cannot tell the gate from its absence until the pin carries K1. This
     reads the template: the two clauses open with their module's own
-    `tls.enabled`, and the other four servers' clauses do not."""
+    `tls.enabled`, and the `-db` servers' clauses do not."""
     text = (CHART / "templates" / "_validate.tpl").read_text()
     assert '{{- if and $iamTls.enabled (kindIs "string" $iamTls.clientAuth)' in text
     assert '{{- if and $iamDbTls.enabled (kindIs "string" $iamDbTls.clientAuth)' in text
-    for server in ("task", "project", "taskDb", "projectDb"):
+    for server in ("taskDb", "projectDb", "tagDb"):
         assert f"{{{{- if and ${server}Tls.enabled" not in text, server
 
 
@@ -8446,10 +8447,10 @@ def test_the_tls_client_auth_keys_agree_across_every_adopter_source() -> None:
     }
     assert not_quoted_strings == {name: [] for name in sources}, not_quoted_strings
     # LEDGER 1616 SPLITS THE AGREEMENT IN TWO, AND THE SPLIT IS FORCED. The
-    # examples hold every key at `"required"`; `chart/ci/values.yaml` holds the four
+    # examples hold every key at `"required"`; `chart/ci/values.yaml` holds the
     # servers that still refuse a verifying `clientAuth` over a cleartext listener
-    # at `"off"` (`CI_ONLY_POSTURE_REASON`), and `iam` and `iam-db` at `"required"`,
-    # because from K1 they refuse `"off"` and ignore the mode with TLS off.
+    # at `"off"` (`CI_ONLY_POSTURE_REASON`), and iam, iam-db, task, project and tag
+    # at `"required"`, because they ignore the mode with TLS off (K1, #1497).
     examples = {name: switches for name, switches in stated.items() if name != "chart/ci/values.yaml"}
     assert len({frozenset(switches.items()) for switches in examples.values()}) == 1, examples
     assert stated["chart/ci/values.yaml"] == CI_EXPECTED_CLIENT_AUTH, stated["chart/ci/values.yaml"]
@@ -8469,25 +8470,25 @@ def mtls_posture_keys_of(values: dict) -> dict[str, object]:
 # `"off"` and states none of their `MTLS_POSTURE_KEYS`; the posture moves no
 # object, so K1 and `parent_example_failures` still compare equal object sets.
 #
-# `iam` AND `iam-db` ARE THE EXCEPTION (K1, ledger 1629, ADR-0972, ADR-0975).
-# From iam 0.13.0 and iam-db 0.11.0 both refuse `"off"` with TLS on, and with
-# TLS off (D80's flip) they ignore the mode, and the parent's no-presenter clause
-# for them is skipped (ADR-0974). So that file holds them at `"required"` with
-# the example's authority, and names their callers' client leaves, which the
-# parent's no-presenter clause asks for when TLS is on (B-U6 PART 2).
+# `iam`, `iam-db`, `task`, `project` AND `tag` ARE THE EXCEPTION (K1, ledger
+# 1629, ADR-0972, ADR-0975; yaadgaar #1497, ADR-1918). From iam 0.13.0, iam-db
+# 0.11.0, task 0.8.70, project 0.6.20 and tag 0.2.4, with TLS off (D80's flip)
+# each ignores the mode, and the parent's no-presenter clause for each is
+# skipped (ADR-0974). So that file holds them at `"required"` with the
+# example's authority, and names their callers' client leaves (B-U6 PART 2).
 CI_ONLY_POSTURE_REASON = "D80 renders chart/ci/values.yaml with every tls.enabled false"
 
 # THE `clientAuth` EACH SERVER HOLDS IN `chart/ci/values.yaml`: `"required"` for
-# the two K1 servers, `"off"` for the four that refuse a verifying mode over a
+# the five above, `"off"` for the ones that refuse a verifying mode over a
 # cleartext listener.
 CI_EXPECTED_CLIENT_AUTH = {
     "iam.tls.clientAuth": "required",
     "iam-db.tls.clientAuth": "required",
-    "task.tls.clientAuth": "off",
+    "task.tls.clientAuth": "required",
     "task-db.tls.clientAuth": "off",
-    "project.tls.clientAuth": "off",
+    "project.tls.clientAuth": "required",
     "project-db.tls.clientAuth": "off",
-    "tag.tls.clientAuth": "off",
+    "tag.tls.clientAuth": "required",
     "tag-db.tls.clientAuth": "off",
     "memory.tls.clientAuth": "off",
     "memory-db.tls.clientAuth": "off",
@@ -8503,15 +8504,13 @@ CI_EXPECTED_CLIENT_AUTH = {
 assert CI_EXPECTED_CLIENT_AUTH.keys() == TLS_CLIENT_AUTH_KEYS, sorted(CI_EXPECTED_CLIENT_AUTH)
 
 # THE `MTLS_POSTURE_KEYS` `chart/ci/values.yaml` MUST STATE, at the example's
-# value: the two K1 servers' authority, and their one caller's client leaf each.
+# value: the five servers' authority and their callers' leaves (memory: tag).
 # Every other posture key stays unstated there (nothing reads it at `"off"`).
 CI_REQUIRED_POSTURE_KEYS = {
-    "iam.tls.clientCaSecret",
-    "iam.tls.clientCaSecretKey",
-    "iam-db.tls.clientCaSecret",
-    "iam-db.tls.clientCaSecretKey",
+    *(f"{m}.tls.clientCaSecret{k}" for m in ("iam", "iam-db", "task", "project", "tag") for k in ("", "Key")),
     "gateway.clientCertificate.secret",
     "iam.iamDb.tls.clientCertSecret",
+    "memory.tag.tls.clientCertSecret",
 }
 assert CI_REQUIRED_POSTURE_KEYS <= MTLS_POSTURE_KEYS, sorted(CI_REQUIRED_POSTURE_KEYS - MTLS_POSTURE_KEYS)
 
@@ -8554,13 +8553,13 @@ def set_at(values: dict, path: str, value: object) -> None:
     node[leaf] = value
 
 
-def test_the_ci_values_hold_the_k1_posture_and_keep_the_other_four_off_for_d80() -> None:
+def test_the_ci_values_hold_the_k1_posture_and_keep_the_others_off_for_d80() -> None:
     assert ci_posture_failures(yaml.safe_load(EXPLICIT_TLS.read_text())) == []
 
 
 def test_the_example_posture_in_the_ci_values_reddens_the_d80_gate() -> None:
     """THE RED CASE: `chart/ci/values.yaml` given `example/values.yaml`'s posture.
-    The four non-K1 servers go `"required"` and their ten posture keys appear."""
+    The `"off"` servers go `"required"` and their posture keys appear."""
     values = copied(yaml.safe_load(EXPLICIT_TLS.read_text()))
     example = yaml.safe_load(ADOPTER_VALUES.read_text())
     for path in sorted(TLS_CLIENT_AUTH_KEYS | MTLS_POSTURE_KEYS):
