@@ -2,7 +2,7 @@
 # kind-up.sh — the whole of yadgar on one machine, in one command (ADR-0820).
 #
 #   sudo bootstrap/kind-up.sh [--with-client] [--reissue-admin-enrolment [--revoke-existing]]
-#   sudo bootstrap/kind-up.sh --stop-before-admin
+#   sudo bootstrap/kind-up.sh --stop-before-admin [--replace-registry]
 #   sudo bootstrap/kind-up.sh --add-user <username> [--display-name NAME] [--out FILE] [--force]
 #
 # --with-client enrols this machine's root as the first admin with `yaadgaar`,
@@ -14,6 +14,11 @@
 # an admin) as that admin and writes their enrolment token to a new root-only
 # file in a root-only directory; --force replaces only a regular file, links are
 # never followed, and it touches nothing else.
+#
+# --replace-registry lets step 7 replace a live `seeder.registry` of the yadgar
+# Application that this host did not render. Without it a rerun over a restored
+# estate refuses before it applies anything, because the example's placeholder
+# registry would replace the restored one (yaadgaar 713).
 #
 # --stop-before-admin runs every step up to the edge probe, then stops with exit
 # 0 before step 9: no create-user, no issue-enrolment, no bootstrap token read,
@@ -343,6 +348,8 @@ UUIDV7_RE='^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
 REISSUE_ADMIN_ENROLMENT=0
 REVOKE_EXISTING=0
 STOP_BEFORE_ADMIN=0
+REPLACE_REGISTRY=0
+PREV_RENDER_REGISTRY=""
 
 # An enrolment token lives 24 hours (ADR-0492). A file older than this is
 # re-issued rather than handed back expired.
@@ -656,6 +663,14 @@ ensure_argocd() {
 #           last one was for another revision (automated sync starts a new one)
 # While Argo retries, the phase reads Running, so Failed is final.
 #
+# THE OPERATION IS ONLY EVIDENCE ONCE ARGO COMPARED THE SPEC WE APPLIED: a
+# values-only change keeps the chart revision, so the previous operation's
+# `Succeeded` matched the pin one second after the apply (yaadgaar 713).
+# `status.sync.comparedTo.source` is the source Argo last reconciled against;
+# while it differs from `spec.source`, the status describes the old spec.
+# Argo always writes it once it has reconciled, so an Application without it is
+# judged as before.
+#
 # THE OPERATION'S REVISION IS CURRENT when it equals `spec.source.targetRevision`
 # OR `status.sync.revision` — what Argo resolved the target to, which may be
 # written in another form than the pin. Both are logged on every poll.
@@ -672,7 +687,9 @@ app_verdict() {
     | (.status.operationState // {}) as $op
     | ($op.operation.sync.revision // $op.syncResult.revision // "") as $rev
     | ($op.phase // "") as $phase
+    | (.status.sync.comparedTo.source // null) as $compared
     | if $phase == "" then "wait"
+      elif $compared != null and $compared != .spec.source then "wait"
       elif $rev != "" and ($target != "" or $synced != "")
            and $rev != $target and $rev != $synced then "wait"
       elif $phase == "Failed" or $phase == "Error" then "failed"
@@ -883,10 +900,51 @@ render_estate_application() {
     die "could not render $RENDERED_APP_FILE from $ESTATE_APP_FILE"
   [[ "$(jq -r '.kind // empty' "$work/application.yaml")" == Application ]] ||
     die "the render of $ESTATE_APP_FILE holds no Application"
+  PREV_RENDER_REGISTRY=""
+  if [[ -f "$RENDERED_APP_FILE" ]]; then
+    PREV_RENDER_REGISTRY="$(jq -cS '.spec.source.helm.valuesObject.seeder.registry // empty' "$RENDERED_APP_FILE" 2>/dev/null || true)"
+  fi
   state="$(replace_if_changed "$work/application.yaml" "$RENDERED_APP_FILE")" ||
     die "could not write $RENDERED_APP_FILE"
   rm -rf "$work"
   log "[7/10] $RENDERED_APP_FILE $state: administrators = [$uuid]"
+}
+
+# Reads the live Application as JSON on stdin and prints one word, `ok` or
+# `refuse`. $1 is the new render; $2 is the registry the previous render of this
+# host held ('' for none). The live registry is this host's own, and the apply
+# may replace it, when it is absent, equals the new render, or equals the
+# previous render (the example moved on). Anything else was put there by someone
+# else: a restore (runbooks/backup-restore.md 3.6) or a hand patch.
+registry_verdict() {
+  local new_file="$1" previous="${2:-}"
+  jq -r --argjson prev "${previous:-null}" --slurpfile new "$new_file" '
+    (.spec.source.helm.valuesObject.seeder.registry // null) as $live
+    | ($new[0].spec.source.helm.valuesObject.seeder.registry // null) as $render
+    | if $live == null or $live == $render or $live == $prev then "ok" else "refuse" end'
+}
+
+# Refuses, before anything is applied, to replace a seeder registry this host did
+# not render. A restored estate holds its own registry; the example's placeholder
+# would replace it wholesale and the seeder would then sync that over the data
+# (yaadgaar 713). --replace-registry says the replacement is wanted.
+guard_registry() {
+  local live verdict
+  if ((REPLACE_REGISTRY)); then
+    log "[7/10] --replace-registry: the live seeder.registry of Application yadgar may be replaced by the render"
+    return 0
+  fi
+  live="$(k -n argocd get application yadgar -o json 2>/dev/null || true)"
+  [[ -n "$live" ]] || return 0
+  verdict="$(registry_verdict "$RENDERED_APP_FILE" "${PREV_RENDER_REGISTRY:-}" <<<"$live")"
+  [[ "$verdict" == refuse ]] || return 0
+  {
+    printf 'Application yadgar holds a seeder.registry that this host did not render, and %s would replace it:\n' "$RENDERED_APP_FILE"
+    printf '  live:   %s\n' "$(jq -c '.spec.source.helm.valuesObject.seeder.registry | {roots: [.roots[]?.name], projects: (.projects // [] | length), teams: [.teams[]?.name]}' <<<"$live")"
+    printf '  render: %s\n' "$(jq -c '.spec.source.helm.valuesObject.seeder.registry | {roots: [.roots[]?.name], projects: (.projects // [] | length), teams: [.teams[]?.name]}' "$RENDERED_APP_FILE")"
+    printf 'Nothing was applied. On a restored estate keep the live registry: redo 3.6 of yadgarhq/docs runbooks/backup-restore.md if it was lost. To replace it on purpose, run this script again with --replace-registry.\n'
+  } | tee -a "$LOG_FILE" >&2
+  exit 1
 }
 
 # ─── 8. the edge ─────────────────────────────────────────────────────────────
@@ -1904,6 +1962,7 @@ main() {
       --reissue-admin-enrolment) REISSUE_ADMIN_ENROLMENT=1 ;;
       --revoke-existing) REVOKE_EXISTING=1 ;;
       --stop-before-admin) STOP_BEFORE_ADMIN=1 ;;
+      --replace-registry) REPLACE_REGISTRY=1 ;;
       --add-user | --display-name | --out)
         if (($# < 2)) || [[ "$2" == --* ]]; then
           printf '%s needs a value\n' "$1" >&2
@@ -1970,6 +2029,7 @@ main() {
   ensure_cluster
   ensure_argocd
   render_estate_application
+  guard_registry
   ensure_application 6 "$OPERATORS_APP_FILE" operators "$OPERATORS_TIMEOUT"
   ensure_application 7 "$RENDERED_APP_FILE" yadgar "$ESTATE_TIMEOUT"
   ensure_hosts_entry "$GATEWAY_HOST"
