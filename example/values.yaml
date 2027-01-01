@@ -219,9 +219,16 @@ platform:
     #
     # `probes.certManager` is left UNSET on purpose: its tie resolves it from the
     # three `create` toggles above.
+    # `probes.cnpg` pairs with `memory-db.database.create`, the toggle that renders
+    # the CloudNativePG `Cluster` (yaadgaar 1187). Set it false with that toggle.
+    # It asks `postgresql.cnpg.io/v1` at render, so a render with no cluster needs
+    # `--api-versions postgresql.cnpg.io/v1` (`chart/ci/api-versions.txt`), and it
+    # refuses a fresh install that also sets `platform.operators.cloudnativePg.create`
+    # (this file does not set it).
     probes:
       keda: true
       mariadb: true
+      cnpg: true
       prometheus: true
 
 # ═══ THE MODULES ══════════════════════════════════════════════════════════════

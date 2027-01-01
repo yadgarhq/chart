@@ -617,19 +617,26 @@ LADDER = {
 # states it true beside the modules' `autoscaling.enabled`. It pairs with the
 # same toggle `keda` does: a ScaledObject needs both KEDA and the Prometheus it
 # queries.
-AGREEMENT_PAIRS_AT_R5 = 4
+#
+# FIVE SINCE yaadgaar 1187. `platform` 0.4.x carries a `cnpg` arm in the same
+# pre-install Job (yaadgaar 1131), off unless stated, and this parent states it
+# true beside `memory-db.database.create`, the toggle that renders the CNPG
+# `Cluster`. Its operator name in the script is `cloudnative-pg`.
+AGREEMENT_PAIRS_AT_R5 = 5
 
 # The operator each probe names in the rendered script, and the kind whose
 # presence in the same render is the other half of the pair.
 PROBE_OPERATOR = {
     "certManager": "cert-manager", "keda": "keda", "mariadb": "mariadb-operator", "prometheus": "prometheus",
+    "cnpg": "cloudnative-pg",
 }
-PROBE_KIND = {"certManager": "Certificate", "keda": "ScaledObject", "mariadb": "MariaDB", "prometheus": "ScaledObject"}
+PROBE_KIND = {"certManager": "Certificate", "keda": "ScaledObject", "mariadb": "MariaDB", "prometheus": "ScaledObject", "cnpg": "Cluster"}
 PROBE_TOGGLE = {
     "certManager": "platform.internalCA.create, platform.certificates.create or platform.edgeTLS.create",
     "keda": "autoscaling.enabled in the module charts",
     "mariadb": "database.create in the three `-db` charts",
     "prometheus": "autoscaling.enabled in the module charts",
+    "cnpg": "database.create in memory-db",
 }
 
 PROBE_LIST = re.compile(r'^PROBES="(?P<probes>[^"]*)"$', re.MULTILINE)
@@ -853,7 +860,8 @@ def test_the_packaged_fixture_and_the_tls_helper_package_through_package_vendore
 # `gateway.adminBootstrap.tokenSecret` is cleared: with no `platform.bootstrap`
 # nothing mints that Secret, and the gateway chart refuses to boot on a named
 # Secret it cannot read — clearing it is that chart's own instruction. The two
-# preflight probes go back to `platform`'s false.
+# preflight probes go back to `platform`'s false, and so does `cnpg` (yaadgaar 1187):
+# an explicit `true` there makes `platform` demand `postgresql.cnpg.io/v1` at render.
 #
 # A LITERAL, NOT A FLIP OF `chart/values.yaml`. A derived file follows whatever
 # the defaults become; this one is what an adopter actually has to write, and the
@@ -870,6 +878,7 @@ platform:
     probes:
       keda: false
       mariadb: false
+      cnpg: false
   internalCA:
     create: false
   certificates:
@@ -4479,6 +4488,8 @@ PAIR_OFF_END = {
         f"{module}:\n  autoscaling:\n    enabled: false\n"
         for module in AUTOSCALING_MODULES
     ),
+    "cnpg": "platform:\n  preflight:\n    probes:\n      cnpg: false\n"
+    "memory-db:\n  database:\n    create: false\n",
 }
 
 
@@ -4664,7 +4675,7 @@ def test_a_probe_the_estate_gained_with_no_pair_reddens_the_denominator() -> Non
 
 
 def test_every_probe_agrees_with_the_toggle_that_renders_what_it_probes(tmp_path: Path) -> None:
-    """FOUR PAIRS, and four is the permanent number — `AGREEMENT_PAIRS_AT_R5` says why."""
+    """FIVE PAIRS, and five is the current number — `AGREEMENT_PAIRS_AT_R5` says why."""
     failures = agreement_failures(tmp_path)
     assert failures == [], "\n".join(failures)
 
@@ -4689,6 +4700,27 @@ def test_a_probe_declared_with_nothing_to_probe_reddens_the_agreement_gate(tmp_p
     )
     assert failures, "a probe left declared over an empty object set was not caught"
     assert "probes.keda" in failures[0] and "autoscaling.enabled" in failures[0], failures
+
+
+def test_a_cnpg_probe_declared_with_no_cluster_reddens_the_agreement_gate(tmp_path: Path) -> None:
+    """RED CASE, `cnpg` (yaadgaar 1187): `memory-db.database.create` off, the probe still on.
+
+    The probe dry-runs a `Cluster` on an operator this install gives nothing to
+    reconcile. The gate must see the declared probe over zero `Cluster`s and name
+    both keys. The reverse (a `Cluster` with the probe off) is the same predicate.
+    """
+    documents = adopter_render(
+        "-f",
+        str(overlay(tmp_path / "no-cluster.yaml", "memory-db:\n  database:\n    create: false\n")),
+    )
+    failures = pair_failures(
+        "cnpg",
+        probes_declared(documents),
+        len([d for d in documents if d.get("kind") == "Cluster"]),
+        expected=False,
+    )
+    assert failures, "a cnpg probe left declared over an empty object set was not caught"
+    assert "probes.cnpg" in failures[0] and "database.create" in failures[0], failures
 
 
 def test_an_object_with_no_probe_reddens_the_agreement_gate(tmp_path: Path) -> None:
