@@ -44,7 +44,7 @@ happens to be. Its row:
 
 | gate | render | expected | constructed red |
 | --- | --- | --- | --- |
-| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 25 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
+| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 30 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
 
 NATS AND VALKEY ARE EDGES; MARIADB IS CHECKED AGAINST ITS CR. The gateway, iam and audit dial
 NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
@@ -52,7 +52,7 @@ NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
 goes to 6380 whatever port `gateway.rateLimit.addr` spells (the gateway
 binary's `TLS_PORT`). A `nats.conf` this file cannot read fails by name rather
 than being guessed at. A NATS broker with
-`allow_non_tls` accepts either posture on one port. The eight MariaDB-backed `-db` modules'
+`allow_non_tls` accepts either posture on one port. The nine MariaDB-backed `-db` modules'
 MariaDB dials are not edges: the mariadb-operator creates that Service at
 runtime, so the render holds nothing to check the port against. They stay
 named exclusions, and `mariadb_gate` checks them against the MariaDB CR
@@ -283,6 +283,9 @@ ADAPTERS: dict[str, Module] = {
                 dials=(
                     grpc("MEMORY_DB", "memory.memoryDb.host, memory.memoryDb.port, memory.memoryDb.tls.enabled"),
                     grpc("TAG", "memory.tag.host, memory.tag.port, memory.tag.tls.enabled"),
+                    # queue P7 (yaadgaar #855, #1266 step 2): memory's EnqueueWrite hop,
+                    # rendered only once `memory.queue.host` is set, as the parent sets it.
+                    grpc("QUEUE", "memory.queue.host, memory.queue.port, memory.queue.tls.enabled"),
                 ),
             ),
         ),
@@ -372,6 +375,44 @@ ADAPTERS: dict[str, Module] = {
         cite="heat-db/templates/deployment.yaml; its MariaDB dial is in ENV_EXCLUSIONS",
         workloads=(Workload("Deployment", "heat-db", serves="listen_env"),),
     ),
+    # queue P7 (yaadgaar #855, K-8 expand): `queue` dials `queue-db`; `write` dials
+    # `queue` and its sinks, whose TLS is `write.queue.tls` (QU6: one CA bundle and
+    # one client leaf for all three). `queue-db`'s MariaDB dial and `write`'s
+    # `wiki` sink are in ENV_EXCLUSIONS.
+    "queue-db": Module(
+        cite="queue-db/templates/deployment.yaml; its MariaDB dial is in ENV_EXCLUSIONS",
+        workloads=(Workload("Deployment", "queue-db", serves="listen_env"),),
+    ),
+    "queue": Module(
+        cite="queue/templates/deployment.yaml",
+        workloads=(
+            Workload(
+                "Deployment",
+                "queue",
+                serves="listen_env",
+                dials=(grpc("QUEUE_DB", "queue.queueDb.host, queue.queueDb.port, queue.queueDb.tls.enabled"),),
+            ),
+        ),
+    ),
+    "write": Module(
+        cite="write/templates/deployment.yaml",
+        workloads=(
+            Workload(
+                "Deployment",
+                "write",
+                serves="listen_env",
+                dials=(
+                    grpc("QUEUE", "write.queue.host, write.queue.port, write.queue.tls.enabled"),
+                    Dial(
+                        "host_port",
+                        ("SINKS_MEMORY_HOST", "SINKS_MEMORY_PORT"),
+                        "flag:QUEUE_TLS_ENABLED",
+                        "write.sinks.memory.host, write.sinks.memory.port, write.queue.tls.enabled (the sinks reuse queue.tls)",
+                    ),
+                ),
+            ),
+        ),
+    ),
     # THE SEEDER HAS NO ENABLE FLAG. `seeder/templates/render-checks.yaml`
     # refuses a render without `project.tls.caSecret` and `iam.tls.caSecret`,
     # so both dials are always TLS, and the CA file in the env is the posture.
@@ -432,6 +473,11 @@ CNPG = (
     "`database.create` true `memory-db` names its Cluster from `database.host` less `-rw` (`memory-db-pg`), so "
     "the two cannot disagree, and it refuses a Cluster name equal to its own ServiceAccount's (memory P8)"
 )
+WIKI_NOT_YET = (
+    "write 0.2.7 requires `sinks.wiki` and always renders the `wiki` sink dial, and the parent deploys no "
+    "`wiki` until wiki P8 (yaadgaar #780), so no Service is in the render; write settles a WIKI_CREATE job "
+    "RETRY until then. Wiki P8 swaps this exclusion for an edge"
+)
 ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("iam-db", "DB_HOST"): MARIADB,
     ("iam-db", "DB_PORT"): MARIADB,
@@ -451,6 +497,10 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("audit-db", "DB_PORT"): MARIADB,
     ("heat-db", "DB_HOST"): MARIADB,
     ("heat-db", "DB_PORT"): MARIADB,
+    ("queue-db", "DB_HOST"): MARIADB,
+    ("queue-db", "DB_PORT"): MARIADB,
+    ("write", "SINKS_WIKI_HOST"): WIKI_NOT_YET,
+    ("write", "SINKS_WIKI_PORT"): WIKI_NOT_YET,
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
 }
 
@@ -486,6 +536,10 @@ EDGES_AT_HEAD = frozenset(
         "audit→nats:4222",
         "heat→memory:50052",
         "heat→heat-db:50051",
+        "memory→queue:50052",
+        "queue→queue-db:50051",
+        "write→queue:50052",
+        "write→memory:50052",
         "seeder→project:50052",
         "seeder→iam:50052",
         "httproute/gateway→gateway:8080",
@@ -850,7 +904,7 @@ def gate(documents: list[dict]) -> tuple[list[Edge], list[str]]:
 # is no `verify-full`.) Whether the operator's Service serves that port stays
 # unchecked, and is the reason these dials stay in ENV_EXCLUSIONS.
 
-MARIADB_MODULES = ("agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "tag-db", "task-db")
+MARIADB_MODULES = ("agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "queue-db", "tag-db", "task-db")
 MARIADB_DEFAULT_PORT = 3306
 MARIADB_TLS_REQUIRED_MODES = frozenset({"required", "verify-identity"})
 MARIADB_CR_COUNT = "expected one MariaDB CR labelled"
@@ -1168,6 +1222,7 @@ MARIADB_EDGES = frozenset(
         "heat-db→heat-db-mariadb:3306",
         "iam-db→iam-db-mariadb:3306",
         "project-db→project-db-mariadb:3306",
+        "queue-db→queue-db-mariadb:3306",
         "tag-db→tag-db-mariadb:3306",
         "task-db→task-db-mariadb:3306",
     }
@@ -1188,7 +1243,7 @@ def test_every_db_module_dials_its_mariadb_cr(renders, name):
 
 
 @pytest.mark.parametrize(
-    "module", ["agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "tag-db", "task-db"]
+    "module", ["agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "queue-db", "tag-db", "task-db"]
 )
 def test_a_db_host_that_is_not_the_mariadb_cr_name_is_named(renders, module):
     documents = copied(renders)
@@ -1201,7 +1256,7 @@ def test_a_db_host_that_is_not_the_mariadb_cr_name_is_named(renders, module):
 
 
 @pytest.mark.parametrize(
-    "module", ["agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "tag-db", "task-db"]
+    "module", ["agent-prompt-db", "audit-db", "block-db", "heat-db", "iam-db", "project-db", "queue-db", "tag-db", "task-db"]
 )
 def test_a_db_port_that_is_not_the_cr_port_is_named(renders, module):
     documents = copied(renders)

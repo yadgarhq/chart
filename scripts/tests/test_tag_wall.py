@@ -576,6 +576,7 @@ THE_CALLER_DATABASE_PAIRS = (
     ("block", "blockDb", "block-db"),
     ("audit", "auditDb", "audit-db"),
     ("heat", "heatDb", "heat-db"),
+    ("queue", "queueDb", "queue-db"),
 )
 
 # A CALLER WHOSE OWN CHART TIES ANOTHER KEY TO ITS REQUEST TIMEOUT. heat 0.1.11

@@ -31,7 +31,7 @@ a comment on each, for when you change more.
 ## What it contains, and what it deliberately does not
 
 ```
-chart/Chart.yaml          the twenty-two pins, and nothing else of substance
+chart/Chart.yaml          the twenty-five pins, and nothing else of substance
 chart/values.yaml         the whole-estate defaults, and why each key is stated here
 chart/ci/api-versions.txt the five operator API versions the defaults need offline
 chart/templates/          one partial that renders nothing, and it says why
@@ -43,11 +43,11 @@ bootstrap/kind-up.sh      one command from a clean Debian/Ubuntu host to a first
 ```
 
 `chart/charts/` and `chart/Chart.lock` are not in that list, and not in the
-repository: per ADR-0725 the release pipeline resolves the twenty-two pins at
+repository: per ADR-0725 the release pipeline resolves the twenty-five pins at
 package time (`helm package chart -u`), so nothing here is ever committed.
 `chart/charts/` is git-ignored the same way `yadgarhq/config`'s is.
 
-**It renders no objects of its own.** Every one of the 174 objects a default
+**It renders no objects of its own.** Every one of the 194 objects a default
 install produces comes from one of the module charts or the platform layer, each reviewed, gated
 and released in its own repository. A parent that rendered a Deployment or a
 ConfigMap of its own would be a ninth module nobody declared, and ADR-0723 names
@@ -166,9 +166,9 @@ enrol an admin who already holds a credential (ADR-0655).
 
 **The whole estate** (ADR-0803 step B6): every module, the platform layer
 (`yadgarhq/platform` — internal CA and its leaves, the edge leaf, the Gateway
-listener, Valkey, NATS and the bootstrap Jobs), autoscaling in eighteen modules (`heat`
-runs two replicas and a lease instead) and a database in each of the nine `-db`
-modules. 174 objects with
+listener, Valkey, NATS and the bootstrap Jobs), autoscaling in twenty-one modules (`heat`
+runs two replicas and a lease instead) and a database in each of the ten `-db`
+modules. 194 objects with
 `chart/ci/values.yaml`. `example/values.yaml` restates the same defaults, plus
 `chart/ci/values.yaml`'s twelve `tls.enabled` switches (ruling 11, ADR-0845 — the
 parent's own `values.yaml` states none of them) and its eight NATS/valkey TLS
