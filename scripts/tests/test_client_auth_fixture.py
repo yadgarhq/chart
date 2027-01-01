@@ -94,3 +94,52 @@ def test_the_ci_values_survive_d80s_all_off_render(tmp_path: Path) -> None:
     off.write_text(yaml.safe_dump(values))
     result = helm("template", "d80-render", str(CHART), "-f", str(off))
     assert result.returncode == 0, result.stderr
+
+
+TAG_VERIFYING = "tag:\n  tls:\n    clientAuth: required\n    clientCaSecret: tag-tls\n    clientCaSecretKey: ca.crt\n"
+
+
+@pytest.mark.parametrize(
+    ("overlay_body", "server", "parent_sentence"),
+    [
+        ("gateway:\n  task:\n    tls:\n      enabled: false\n", "task", "gateway.task.tls.enabled is false"),
+        ("gateway:\n  project:\n    tls:\n      enabled: false\n", "project", "gateway.project.tls.enabled is false"),
+        (TAG_VERIFYING + "gateway:\n  tag:\n    tls:\n      enabled: false\n", "tag", "gateway.tag.tls.enabled is false"),
+        (TAG_VERIFYING + "memory:\n  tag:\n    tls:\n      enabled: false\n", "tag", "memory.tag.tls.enabled is false"),
+    ],
+    ids=["task", "project", "tag-from-gateway", "tag-from-memory"],
+)
+def test_the_no_presenter_refusal_offers_off_only_with_the_policy_on(
+    tmp_path: Path, overlay_body: str, server: str, parent_sentence: str
+) -> None:
+    """yaadgaar #1497 step 3 (#1534): task, project and tag refuse `"off"`
+    with TLS on while their `networkPolicy.enabled` is false. So the parent's
+    no-presenter refusal no longer says "set <server>.tls.clientAuth back to
+    off" alone: it names the policy that `"off"` needs. The advice holds both
+    before and after the module refusal ships."""
+    values = overlay(tmp_path / "no-presenter-advice.yaml", overlay_body)
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode != 0, result.stdout
+    assert parent_sentence in result.stderr, result.stderr
+    assert f"set {server}.tls.clientAuth back to" not in result.stderr, result.stderr
+    assert f'set {server}.tls.clientAuth to "off" with {server}.networkPolicy.enabled true' in result.stderr, result.stderr
+    if server == "project":
+        assert "project.networkPolicy.clients" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize(
+    "overlay_body",
+    [
+        'task:\n  tls:\n    clientAuth: "off"\n  networkPolicy:\n    enabled: true\n',
+        'project:\n  tls:\n    clientAuth: "off"\n  networkPolicy:\n    enabled: true\n    clients: [gateway, seeder]\n',
+        'tag:\n  tls:\n    clientAuth: "off"\n  networkPolicy:\n    enabled: true\n',
+    ],
+    ids=["task", "project", "tag"],
+)
+def test_the_advised_way_out_renders(tmp_path: Path, overlay_body: str) -> None:
+    """The advice above is a real way out: `"off"` with the policy on (and,
+    for project, its clients named) renders over the adopter values, under
+    the pins and under the #1497 step 3 module refusal alike."""
+    values = overlay(tmp_path / "advised-way-out.yaml", overlay_body)
+    result = helm("template", "yadgar", str(CHART), *API_VERSIONS, "-f", str(ADOPTER_VALUES), "-f", str(values))
+    assert result.returncode == 0, result.stderr
