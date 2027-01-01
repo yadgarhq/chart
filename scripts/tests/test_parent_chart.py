@@ -6748,8 +6748,8 @@ EXAMPLE_PIN_FLOOR = (0, 3, 1)
 WHOLE_ESTATE_KINDS = ("Gateway", "EnvoyProxy", "Certificate", "ScaledObject", "MariaDB", "Job")
 
 # THE ESTATE'S HOSTNAME IS ONE KEY (ADR-0808). The example states `global.hostname`
-# and nothing else for it; platform, gateway and iam derive the five keys below
-# from it when they are left empty. The example must NOT state any of the five:
+# and nothing else for it; platform, gateway and iam derive the six keys below
+# from it when they are left empty. The example must NOT state any of the six:
 # a per-chart key wins over the global, so stating one is a second source that
 # can disagree with the first.
 HOSTNAME_KEY = "global.hostname"
@@ -6759,6 +6759,9 @@ HOSTNAME_KEYS = (
     "platform.edgeTLS.dnsNames",
     "gateway.gateway.hostname",
     "iam.enrolment.gateway",
+    # The sixth site (yaadgaar #605): the gateway's CORS origin, `https://<host>`
+    # when `gateway.cors.allowedOrigins` is unset (yaadgaar #294).
+    "gateway.cors.allowedOrigins",
 )
 BUILT_IN_HOSTNAME = "gateway.yadgar.internal"
 # `iam`'s OWN HISTORICAL DEFAULT CARRIES A PORT (`iam`'s `_hostname.tpl`'s step
@@ -7308,7 +7311,7 @@ def test_the_example_installs_the_whole_estate_at_its_pin(pinned: Path, tmp_path
 
 
 def hostname_sites(documents: list[dict]) -> dict[str, object]:
-    """The five places the rendered estate carries its public hostname. PURE."""
+    """The six places the rendered estate carries its public hostname. PURE."""
 
     def only(kind: str, name: str | None = None) -> dict:
         found = [
@@ -7328,12 +7331,20 @@ def hostname_sites(documents: list[dict]) -> dict[str, object]:
         if variable["name"] == "ENROLMENT_GATEWAY"
     ]
     assert len(enrolment) == 1, enrolment
+    origins = [
+        variable["value"]
+        for container in only("Deployment", "gateway")["spec"]["template"]["spec"]["containers"]
+        for variable in container.get("env", [])
+        if variable["name"] == "YADGAR_ALLOWED_ORIGINS"
+    ]
+    assert len(origins) == 1, origins
     return {
         "platform.gatewayListener.hostname": listener["hostname"],
         "platform.edgeTLS.commonName": edge["commonName"],
         "platform.edgeTLS.dnsNames": edge["dnsNames"],
         "gateway.gateway.hostname": route_host,
         "iam.enrolment.gateway": enrolment[0],
+        "gateway.cors.allowedOrigins": origins[0],
     }
 
 
@@ -7345,6 +7356,7 @@ def derived_from(host: str) -> dict[str, object]:
         "gateway.gateway.hostname": host,
         # No port: the edge listener answers on 443.
         "iam.enrolment.gateway": f"https://{host}",
+        "gateway.cors.allowedOrigins": f"https://{host}",
     }
 
 
@@ -7361,11 +7373,13 @@ def built_in_sites() -> dict[str, object]:
         "platform.edgeTLS.dnsNames": [BUILT_IN_HOSTNAME],
         "gateway.gateway.hostname": BUILT_IN_HOSTNAME,
         "iam.enrolment.gateway": BUILT_IN_IAM_ENROLMENT_GATEWAY,
+        # Unset origins render empty: no hostname to derive from, no built-in one.
+        "gateway.cors.allowedOrigins": "",
     }
 
 
 def five_key_form(values_object: dict, host: str) -> dict:
-    """The same `valuesObject` with the hostname written into the five keys instead. PURE."""
+    """The same `valuesObject` with the hostname written into the six keys instead. PURE."""
     five = {key: value for key, value in values_object.items() if key != "global"}
     return merged(
         five,
@@ -7404,7 +7418,7 @@ def test_each_values_fixture_states_a_non_empty_hostname(fixture: Path) -> None:
 
 
 def test_every_hostname_site_derives_from_global_hostname(pinned: Path, tmp_path: Path) -> None:
-    """The one value reaches all five sites, and the built-in hostname is gone."""
+    """The one value reaches all six sites, and the built-in hostname is gone."""
     values_object = example_source()["helm"]["valuesObject"]
     host = value_at(values_object, HOSTNAME_KEY)
     result = example_render(pinned, values_object, tmp_path)
@@ -7417,7 +7431,7 @@ def test_every_hostname_site_derives_from_global_hostname(pinned: Path, tmp_path
 
 
 def test_the_global_form_renders_byte_equal_to_the_five_key_form(pinned: Path, tmp_path: Path) -> None:
-    """`global.hostname` is exactly the five keys, written once."""
+    """`global.hostname` is exactly the six keys, written once."""
     values_object = example_source()["helm"]["valuesObject"]
     host = value_at(values_object, HOSTNAME_KEY)
     (tmp_path / "one").mkdir()
@@ -7453,7 +7467,7 @@ def test_a_pre_0808_pin_reddens_the_derivation(pre_0808: Path, tmp_path: Path) -
 
 
 def without_hostname_keys(values_object: dict) -> dict:
-    """A copy of `values_object` with `global.hostname` and the five per-site keys removed. PURE."""
+    """A copy of `values_object` with `global.hostname` and the six per-site keys removed. PURE."""
     copy = yaml.safe_load(yaml.safe_dump(values_object))
     for path in (HOSTNAME_KEY, *HOSTNAME_KEYS):
         *parents, leaf = path.split(".")
