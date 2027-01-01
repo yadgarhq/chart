@@ -3348,3 +3348,124 @@ def test_the_copy_refuses_a_directory_source(rig: Rig) -> None:
     assert proc.returncode != 0
     assert "not a regular file" in proc.stderr
     assert not (dst / "config.json").exists()
+
+
+# ─── a rerun over a restored estate (yaadgaar 713) ──────────────────────────────
+#
+# Measured on a restored VM: step 7 re-rendered the yadgar Application from the
+# example and applied it over the restored `seeder.registry`, and `wait_app` then
+# logged success one second later on the PREVIOUS operation's `Succeeded`, because a
+# values-only change keeps the chart revision. Two guards: `app_verdict` accepts an
+# old operation only once Argo compared the live source with the spec, and
+# `guard_registry` refuses to replace a registry this host did not render.
+
+RESTORED_REGISTRY = {
+    "roots": [{"name": "restored-root", "grants": []}],
+    "projects": [{"name": "restored-root/web"}],
+    "teams": [{"name": "administrators", "members": ["01900000-0000-7000-8000-000000000001"]}],
+}
+
+
+def live_app_json(registry: dict | None) -> str:
+    doc = json.loads(app_json("yadgar", "Succeeded"))
+    if registry is not None:
+        doc["spec"]["source"]["helm"] = {"valuesObject": {"seeder": {"registry": registry}}}
+    return json.dumps(doc)
+
+
+def stale_app_json(compared_source: dict | None) -> str:
+    """Synced, Healthy, the last operation Succeeded, and Argo's `comparedTo` as given."""
+    doc = json.loads(app_json("yadgar", "Succeeded"))
+    doc["spec"]["source"]["helm"] = {"valuesObject": {"seeder": {"marker": "new"}}}
+    if compared_source is not None:
+        doc["status"]["sync"]["comparedTo"] = {"source": compared_source}
+    return json.dumps(doc)
+
+
+def test_a_succeeded_operation_from_before_the_apply_is_not_success(rig: Rig) -> None:
+    old = {"targetRevision": "0.3.8", "helm": {"valuesObject": {"seeder": {"marker": "old"}}}}
+    (rig.root / "doc.json").write_text(stale_app_json(old))
+    proc = rig.run(f'app_verdict < "{rig.root / "doc.json"}"')
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "wait"
+
+
+def test_a_succeeded_operation_counts_once_argo_compared_the_new_source(rig: Rig) -> None:
+    new = {"targetRevision": "0.3.8", "helm": {"valuesObject": {"seeder": {"marker": "new"}}}}
+    (rig.root / "doc.json").write_text(stale_app_json(new))
+    proc = rig.run(f'app_verdict < "{rig.root / "doc.json"}"')
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "ok"
+
+
+NEW_REGISTRY = {
+    "roots": [{"name": "acme", "grants": []}],
+    "projects": [{"name": "acme/web"}],
+    "teams": [{"name": "administrators", "members": ["01900000-0000-7000-8000-0000000000aa"]}],
+}
+
+
+def guard(rig: Rig, live: str | None, previous: dict | None = None, pre: str = "") -> subprocess.CompletedProcess:
+    """Run `guard_registry` against a seeded render; no `rm`, so it runs on any host."""
+    render = json.loads(example_application_json())
+    render["spec"]["source"]["helm"]["valuesObject"]["seeder"]["registry"] = NEW_REGISTRY
+    rig.state.mkdir(exist_ok=True)
+    (rig.state / "application.yaml").write_text(json.dumps(render))
+    rule = {"cmd": "kubectl", "match": ["get", "application", "yadgar"]}
+    rule.update({"stdout": live} if live is not None else {"exit": 1})
+    rig.rules = [rule] + rig.rules
+    prev = "" if previous is None else json.dumps(previous, sort_keys=True, separators=(",", ":"))
+    return rig.run(f"load_examples; {pre} PREV_RENDER_REGISTRY='{prev}'; guard_registry")
+
+
+def test_guard_refuses_a_live_registry_this_host_did_not_render(rig: Rig) -> None:
+    proc = guard(rig, live_app_json(RESTORED_REGISTRY))
+    assert proc.returncode != 0, proc.stdout
+    out = proc.stdout + proc.stderr
+    assert "restored-root" in out and "acme" in out, "both registries are named"
+    assert "3.6" in out and "--replace-registry" in out
+    assert "Nothing was applied" in out
+    assert not [c for c in rig.calls("kubectl") if "apply" in c["argv"]]
+
+
+def test_guard_refuses_a_restored_registry_that_differs_from_the_previous_render_too(rig: Rig) -> None:
+    assert guard(rig, live_app_json(RESTORED_REGISTRY), previous=NEW_REGISTRY).returncode != 0
+
+
+def test_guard_allows_a_live_registry_this_host_rendered_last_time(rig: Rig) -> None:
+    previous = {"roots": [{"name": "older"}]}
+    proc = guard(rig, live_app_json(previous), previous=previous)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_guard_allows_an_absent_application_an_unchanged_registry_and_no_registry(rig: Rig) -> None:
+    assert guard(rig, None).returncode == 0
+    assert guard(rig, live_app_json(NEW_REGISTRY)).returncode == 0
+    assert guard(rig, live_app_json(None)).returncode == 0
+
+
+def test_replace_registry_lets_the_render_replace_the_live_registry(rig: Rig) -> None:
+    proc = guard(rig, live_app_json(RESTORED_REGISTRY), pre="REPLACE_REGISTRY=1;")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_a_rerun_over_a_restored_estate_applies_nothing_and_exits_non_zero(rig: Rig) -> None:
+    bootstrap, enrolment = new_secrets()
+    rig.rules = [
+        {"cmd": "kubectl", "match": ["get", "application", "yadgar"], "stdout": live_app_json(RESTORED_REGISTRY)},
+    ] + full_rules(bootstrap, enrolment) + rig.rules
+    (rig.state / "application.yaml").write_text(example_application_json())
+    proc = rig.main("--stop-before-admin")
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    assert "3.6" in proc.stdout + proc.stderr
+    assert not [c for c in rig.calls("kubectl") if "apply" in c["argv"]]
+
+
+def test_replace_registry_is_a_flag_and_in_the_help(rig: Rig) -> None:
+    assert "--replace-registry" in rig.main("--help").stdout
+    bootstrap, enrolment = new_secrets()
+    rig.rules = [
+        {"cmd": "kubectl", "match": ["get", "application", "yadgar"], "stdout": live_app_json(RESTORED_REGISTRY)},
+    ] + full_rules(bootstrap, enrolment) + rig.rules
+    proc = rig.main("--stop-before-admin", "--replace-registry")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
