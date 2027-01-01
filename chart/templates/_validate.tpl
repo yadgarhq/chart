@@ -1301,7 +1301,8 @@ the callers' dials included, over `chart/ci/values.yaml`'s `"required"`.
       "task.tls.clientAuth is %q, which verifies a client certificate on every call, and gateway — "
       "task's only caller in this estate — presents none: gateway.task.tls.enabled is %t and "
       "gateway.clientCertificate.secret is %q. Set gateway.task.tls.enabled true and name "
-      "gateway.clientCertificate.secret, or set task.tls.clientAuth back to \"off\"."))
+      "gateway.clientCertificate.secret, or set task.tls.clientAuth to \"off\" with "
+      "task.networkPolicy.enabled true (yaadgaar 1497)."))
       $taskTls.clientAuth $callerEnabled $callerSecret) -}}
 {{- end -}}
 {{- end -}}
@@ -1315,7 +1316,9 @@ the callers' dials included, over `chart/ci/values.yaml`'s `"required"`.
       "project.tls.clientAuth is %q, which verifies a client certificate on every call, and "
       "gateway — project's only caller in this estate — presents none: gateway.project.tls.enabled "
       "is %t and gateway.clientCertificate.secret is %q. Set gateway.project.tls.enabled true and "
-      "name gateway.clientCertificate.secret, or set project.tls.clientAuth back to \"off\"."))
+      "name gateway.clientCertificate.secret, or set project.tls.clientAuth to \"off\" with "
+      "project.networkPolicy.enabled true and its callers in project.networkPolicy.clients "
+      "(yaadgaar 1497)."))
       $projectTls.clientAuth $callerEnabled $callerSecret) -}}
 {{- end -}}
 {{- end -}}
@@ -1380,7 +1383,8 @@ CLAUSES AS THE PROJECT PAIR ABOVE. `tag`'s caller in this estate today is
       "tag.tls.clientAuth is %q, which verifies a client certificate on every call, and "
       "gateway — tag's caller in this estate — presents none: gateway.tag.tls.enabled "
       "is %t and gateway.clientCertificate.secret is %q. Set gateway.tag.tls.enabled true and "
-      "name gateway.clientCertificate.secret, or set tag.tls.clientAuth back to \"off\"."))
+      "name gateway.clientCertificate.secret, or set tag.tls.clientAuth to \"off\" with "
+      "tag.networkPolicy.enabled true (yaadgaar 1497)."))
       $tagTls.clientAuth $callerEnabled $callerSecret) -}}
 {{- end -}}
 {{- end -}}
@@ -1447,7 +1451,8 @@ on its `memory` dial (gateway 0.19.0, memory M6).
       "tag.tls.clientAuth is %q, which verifies a client certificate on every call, and "
       "memory — a caller of tag — presents none: memory.tag.tls.enabled is %t and "
       "memory.tag.tls.clientCertSecret is %q. Set memory.tag.tls.enabled true and name "
-      "memory.tag.tls.clientCertSecret, or set tag.tls.clientAuth back to \"off\"."))
+      "memory.tag.tls.clientCertSecret, or set tag.tls.clientAuth to \"off\" with "
+      "tag.networkPolicy.enabled true (yaadgaar 1497)."))
       $tagTls.clientAuth $callerEnabled $callerSecret) -}}
 {{- end -}}
 {{- end -}}

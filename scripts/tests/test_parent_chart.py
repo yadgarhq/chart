@@ -3132,12 +3132,14 @@ GATEWAY_PRESENTS_NOTHING = (
         f'{server}:\n  tls:\n    clientAuth: "off"\n    clientCaSecret: ""\n'
         # K1 (below): `iam` also goes cleartext, in the SAME mapping (a second
         # `iam:` key would silently replace this one).
-        + ("    enabled: false\n" if server == "iam" else "")
+        + ("    enabled: false\n" if server in ("iam", "task", "project", "tag") else "")
         for server in ("iam", "task", "project", "tag", "memory", "block")
     )
     # K1 (ADR-0972, ADR-0974): the K1 `iam` refuses `"off"` while its own TLS is
     # on, so `iam` goes cleartext here. With its own TLS off the K1 `iam`
-    # ignores the mode, so this overlay renders under the pin.
+    # ignores the mode, so this overlay renders under the pin. task, project
+    # and tag go cleartext too: they refuse "off" with TLS on and the policy
+    # off (yaadgaar 1497), and ignore the mode with TLS off (ADR-0975).
 )
 
 
