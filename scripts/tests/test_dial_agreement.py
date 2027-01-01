@@ -44,7 +44,7 @@ happens to be. Its row:
 
 | gate | render | expected | constructed red |
 | --- | --- | --- | --- |
-| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 24 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
+| `test_every_dial_agrees_with_its_callee` | each of `RENDERS` | `DIAL_EDGES[render]`, 25 edges each | `test_a_dial_on_the_wrong_port_is_named` (gateway `project.port: 50051`) and `test_a_dial_whose_tls_disagrees_is_named` (gateway `project.tls.enabled: false`) and `test_a_tls_valkey_dial_to_a_cleartext_only_valkey_is_named` |
 
 NATS AND VALKEY ARE EDGES; MARIADB IS CHECKED AGAINST ITS CR. The gateway, iam and audit dial
 NATS, and the gateway dials Valkey, in the same shape as the gRPC hops, and
@@ -184,6 +184,10 @@ ADAPTERS: dict[str, Module] = {
                     # under ADR-1851 step 1 and rendered only once `gateway.audit.host`
                     # is stated, as the parent fixtures state it (step 2).
                     grpc("AUDIT", "gateway.audit.host, gateway.audit.port, gateway.audit.tls.enabled"),
+                    # tag S8 (gateway#261, gateway 0.24.30): the gateway's tag dial. It
+                    # replaces the former TAG_NOT_IN_PARENT exclusion, now that the pin
+                    # renders the `TAG_*` env.
+                    grpc("TAG", "gateway.tag.host, gateway.tag.port, gateway.tag.tls.enabled"),
                     Dial("url", ("NATS_URL",), "flag:NATS_TLS_ENABLED", "gateway.nats.url, gateway.nats.tls.enabled"),
                     # A TLS DIAL GOES TO 6380, NOT TO THE ADDRESS'S PORT:
                     # gateway `src/limit/valkey.rs` `const TLS_PORT: u16 = 6380`
@@ -422,13 +426,6 @@ ENROLMENT = (
     "the edge hostname an enrolling client is told to use (`iam.enrolment.gateway`), outside the cluster; "
     "it names no in-cluster Service"
 )
-TAG_NOT_IN_PARENT = (
-    "the gateway's `tag` dial (gateway tag S8, gateway#261): `tag` IS a dependency of this chart since "
-    "tag P6, but the pinned `gateway` (0.17.1) renders no `TAG_*` env yet; only gateway#261's release "
-    "does. An adapter row naming env the render does not set is itself a failure, so the row cannot "
-    "land before that pin. The pin that carries gateway#261 replaces this entry with a gateway Dial "
-    "adapter (`tag.host`, `tag.port`, `tag.tls.enabled`) and the `gateway→tag:50052` edge"
-)
 CNPG = (
     "PostgreSQL dial: CloudNativePG creates the `<cluster>-rw` Service (`memory-db-pg-rw` at memory-db 0.2.0) "
     "from the `Cluster` at runtime, so no Service is in the render to check the port against; with "
@@ -455,8 +452,6 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("heat-db", "DB_HOST"): MARIADB,
     ("heat-db", "DB_PORT"): MARIADB,
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
-    ("gateway", "TAG_HOST"): TAG_NOT_IN_PARENT,
-    ("gateway", "TAG_PORT"): TAG_NOT_IN_PARENT,
 }
 
 # WHAT AN ENV VAR NAMED LIKE A DIAL LOOKS LIKE. `METRICS_LISTEN` and `LISTEN`
@@ -475,6 +470,7 @@ EDGES_AT_HEAD = frozenset(
         "gateway→block:50052",
         "gateway→agent-prompt:50052",
         "gateway→audit:50052",
+        "gateway→tag:50052",
         "gateway→nats:4222",
         "gateway→valkey:6379",
         "iam→iam-db:50051",
