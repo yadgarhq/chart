@@ -122,6 +122,20 @@ dependencies:
   - name: heat-db
     version: 0.1.16
     repository: oci://ghcr.io/yadgarhq/charts
+  # THE QUEUE MODULES (queue P7 of yadgarhq/docs `plans/the-queue-module.md`,
+  # yaadgaar #855): `queue-db`, the write intake and notice store on MariaDB;
+  # `queue`, its logic tier; and `write`, the drainer that applies queued
+  # writes to `memory` (and, after wiki P8, `wiki`). No `condition`, like every
+  # module.
+  - name: queue-db
+    version: 0.2.1
+    repository: oci://ghcr.io/yadgarhq/charts
+  - name: queue
+    version: 0.1.13
+    repository: oci://ghcr.io/yadgarhq/charts
+  - name: write
+    version: 0.2.7
+    repository: oci://ghcr.io/yadgarhq/charts
   # THE D35 SEEDER (plans/the-d35-seeder.md stage 6), A MODULE AND SO WITH NO
   # `condition`: a toggle would be a tenth `enabled` key for D80's all-off pass
   # to flip. ADR-0857's contract step LANDED IN seeder 0.2.0: `seeder.registry`
@@ -148,6 +162,6 @@ dependencies:
   # no path its `condition` names resolves. The key in `chart/values.yaml` is what
   # makes this line mean `false`, and it is not a restatement of a child default.
   - name: platform
-    version: 0.4.11
+    version: 0.4.12
     repository: oci://ghcr.io/yadgarhq/charts
     condition: platform.enabled

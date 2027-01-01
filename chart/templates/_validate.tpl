@@ -835,6 +835,13 @@ credential. Sources:
 {{- if $heatDbClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" "heat-db.tls.clientCaSecret" "name" $heatDbClientCa) -}}
 {{- end -}}
+{{/* queue P7 (yaadgaar #855): the three queue servers join the client-CA leaf-map check. */}}
+{{- range $module := list "queue-db" "queue" "write" -}}
+{{- $queueClientCa := default "" (default dict (default dict (default dict (index $.Subcharts $module)).Values).tls).clientCaSecret -}}
+{{- if $queueClientCa -}}
+{{- $clientCaSecrets = append $clientCaSecrets (dict "key" (printf "%s.tls.clientCaSecret" $module) "name" $queueClientCa) -}}
+{{- end -}}
+{{- end -}}
 {{- range $clientCaSecrets -}}
 {{- if eq .name $internalCaName -}}
 {{- $refusals = append $refusals (printf (join "" (list
@@ -1066,6 +1073,24 @@ would mount is checked whether or not the hop's `tls.enabled` is on.
 {{- $heatDbCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.heat).Values).heatDb).tls).clientCertSecret -}}
 {{- if $heatDbCallerSecret -}}
 {{- $clientSecrets = append $clientSecrets (dict "key" "heat.heatDb.tls.clientCertSecret" "name" $heatDbCallerSecret "runs" true "expect" "heat-caller" "gate" "heat-db's caller gate (HEAT_CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
+{{- end -}}
+{{/*
+queue P7 (yaadgaar #855) ADDS `queue.queueDb.tls.clientCertSecret` and
+`write.queue.tls.clientCertSecret`, read at the pinned queue 0.1.13 and write
+0.2.7, whose charts default both to "". queue-db 0.2.0 admits only
+`queue-caller` (`src/service.rs` `CALLER`). `write` presents its ONE leaf to
+`queue` and to its sinks (QU6): queue 0.1.13 admits only `write-caller` on
+ClaimWrites and SettleWrites (`src/service/caller.rs` `WRITE`), and memory
+admits only `write-caller` on ApplyQueuedWrite (QU7). All three servers are
+modules this parent always deploys.
+*/}}
+{{- $queueDbCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.queue).Values).queueDb).tls).clientCertSecret -}}
+{{- if $queueDbCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "queue.queueDb.tls.clientCertSecret" "name" $queueDbCallerSecret "runs" true "expect" "queue-caller" "gate" "queue-db's caller gate (CALLER) admits only that name and refuses every other leaf PERMISSION_DENIED") -}}
+{{- end -}}
+{{- $writeCallerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.write).Values).queue).tls).clientCertSecret -}}
+{{- if $writeCallerSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "write.queue.tls.clientCertSecret" "name" $writeCallerSecret "runs" true "expect" "write-caller" "gate" "queue's caller gate (WRITE on ClaimWrites and SettleWrites) and memory's (ApplyQueuedWrite) admit only that name and refuse every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
 HEAT'S OWN OPT-IN CERTIFICATE IS REFUSED WHILE THE PLATFORM ISSUES LEAVES (review
@@ -1574,6 +1599,70 @@ the shape of the tag-from-memory clause. No clause covers `heat`'s own
 {{- end -}}
 
 {{/*
+THE QUEUE MODULES (queue P7, yaadgaar #855). Three presenter clauses, the shape
+of the heat pair's. `queue-db`'s only caller is `queue`, which presents
+`queue.queueDb.tls.clientCertSecret`. `queue`'s callers are `write`
+(`write.queue.tls.*`, always) and `memory` (`memory.queue.tls.*`, only while
+`memory.queue.host` is set: memory renders no queue hop without it); the
+gateway's notice fetch waits for QU8 and no pinned gateway dials `queue`.
+`write` is also a caller of `memory` (ApplyQueuedWrite, QU7), and it presents
+the same leaf there, so a verifying `memory.tls.clientAuth` needs
+`write.queue.tls.*` too. No clause covers `write`'s own `tls.clientAuth`:
+nothing in this estate calls `write` over gRPC.
+*/}}
+{{- $queueDbTls := default dict (default dict (default dict (index .Subcharts "queue-db")).Values).tls -}}
+{{- if and (kindIs "string" $queueDbTls.clientAuth) (has $queueDbTls.clientAuth (list "optional" "required")) -}}
+{{- $callerEnabled := default false (default dict (default dict (default dict (default dict .Subcharts.queue).Values).queueDb).tls).enabled -}}
+{{- $callerSecret := default "" (default dict (default dict (default dict (default dict .Subcharts.queue).Values).queueDb).tls).clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "queue-db.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "queue — queue-db's only caller in this estate — presents none: "
+      "queue.queueDb.tls.enabled is %t and queue.queueDb.tls.clientCertSecret is %q. Set "
+      "queue.queueDb.tls.enabled true and name queue.queueDb.tls.clientCertSecret, or set "
+      "queue-db.tls.clientAuth back to \"off\"."))
+      $queueDbTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{- $writeQueueTls := default dict (default dict (default dict (default dict .Subcharts.write).Values).queue).tls -}}
+{{- $writeEnabled := default false $writeQueueTls.enabled -}}
+{{- $writeSecret := default "" $writeQueueTls.clientCertSecret -}}
+{{- $queueTls := default dict (default dict (default dict .Subcharts.queue).Values).tls -}}
+{{- if and (kindIs "string" $queueTls.clientAuth) (has $queueTls.clientAuth (list "optional" "required")) -}}
+{{- if or (not $writeEnabled) (not $writeSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "queue.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "write — a caller of queue — presents none: write.queue.tls.enabled is %t and "
+      "write.queue.tls.clientCertSecret is %q. Set write.queue.tls.enabled true and name "
+      "write.queue.tls.clientCertSecret, or set queue.tls.clientAuth back to \"off\"."))
+      $queueTls.clientAuth $writeEnabled $writeSecret) -}}
+{{- end -}}
+{{- $memoryQueue := default dict (default dict (default dict .Subcharts.memory).Values).queue -}}
+{{- $memoryQueueEnabled := default false (default dict $memoryQueue.tls).enabled -}}
+{{- $memoryQueueSecret := default "" (default dict $memoryQueue.tls).clientCertSecret -}}
+{{- if and $memoryQueue.host (or (not $memoryQueueEnabled) (not $memoryQueueSecret)) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "queue.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "memory — a caller of queue while memory.queue.host is set — presents none: "
+      "memory.queue.tls.enabled is %t and memory.queue.tls.clientCertSecret is %q. Set "
+      "memory.queue.tls.enabled true and name memory.queue.tls.clientCertSecret, or set "
+      "queue.tls.clientAuth back to \"off\"."))
+      $queueTls.clientAuth $memoryQueueEnabled $memoryQueueSecret) -}}
+{{- end -}}
+{{- end -}}
+
+{{- if and (kindIs "string" $memoryTls.clientAuth) (has $memoryTls.clientAuth (list "optional" "required")) (or (not $writeEnabled) (not $writeSecret)) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "memory.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "write — a caller of memory (ApplyQueuedWrite) — presents none: write.queue.tls.enabled "
+      "is %t and write.queue.tls.clientCertSecret is %q. write presents its one leaf to queue "
+      "and to its sinks. Set write.queue.tls.enabled true and name write.queue.tls.clientCertSecret, "
+      "or set memory.tls.clientAuth back to \"off\"."))
+      $memoryTls.clientAuth $writeEnabled $writeSecret) -}}
+{{- end -}}
+
+{{/*
 B-U6, PART 3 (ledger 925/770, M-reaudit-B RS-5, M-reaudit3-B): NATS AND VALKEY,
 WHOSE `tls.clientAuth`, `tls.enabled` AND `tls.plaintext` ARE PLATFORM-OWNED
 KEYS (B-L1, the folded B-N2/B-V2 expand) THE PARENT ALONE CAN CROSS-CHECK
@@ -1908,7 +1997,7 @@ There is no comparison with the gateway's bound: Max ruled a value above it.
 
 {{/*
 THE CALLER'S REQUEST TIMEOUT MUST EXCEED ITS DATABASE MODULE'S POOL WAIT (yaadgaar
-#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag`, `memory`, `agent-prompt`, `block`, `audit` and `heat` each dial their `-db` module
+#343, ADR-1006, ADR-1019). `task`, `project`, `iam`, `tag`, `memory`, `agent-prompt`, `block`, `audit`, `heat` and `queue` each dial their `-db` module
 over `yadgar-dial` with `<dial>.requestTimeoutSeconds`, a value in the CALLER's
 chart. The `-db` module bounds its pool wait with
 `database.acquireTimeoutSeconds`, a value in ITS chart, and cannot read the
@@ -1931,7 +2020,7 @@ schema and render checks own the type, and a refusal here must never be the firs
 word on a shape they would name better. EQUAL IS REFUSED. Compared as numbers,
 never as strings.
 */}}
-{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") (list "agent-prompt" "agentPromptDb" "agent-prompt-db") (list "block" "blockDb" "block-db") (list "audit" "auditDb" "audit-db") (list "heat" "heatDb" "heat-db") -}}
+{{- range $pair := list (list "task" "taskDb" "task-db") (list "project" "projectDb" "project-db") (list "iam" "iamDb" "iam-db") (list "tag" "tagDb" "tag-db") (list "memory" "memoryDb" "memory-db") (list "agent-prompt" "agentPromptDb" "agent-prompt-db") (list "block" "blockDb" "block-db") (list "audit" "auditDb" "audit-db") (list "heat" "heatDb" "heat-db") (list "queue" "queueDb" "queue-db") -}}
 {{- $caller := index $pair 0 -}}
 {{- $dial := index $pair 1 -}}
 {{- $database := index $pair 2 -}}

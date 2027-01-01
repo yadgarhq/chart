@@ -555,6 +555,21 @@ memory:
     tls:
       enabled: true
       clientCertSecret: memory-client-tls
+  # memory's dial to `queue` (queue P7), TLS like every hop. `queue` admits
+  # `memory-caller` on EnqueueWrite, so memory presents `memory-client-tls` here
+  # too once `queue.tls.clientAuth` verifies.
+  queue:
+    host: queue
+    port: 50052
+    tls:
+      enabled: true
+  # THE SEALING KEY (queue QU7, ADR-1703): the name of a Secret YOU create, with
+  # the data key `current` (and, after a rotation, `previous`), each one line
+  # `<id>:<hex>` (a key id of 1 to 255, a key of 32 to 64 bytes in hex). memory
+  # refuses to boot when the Secret has no `current` key, so create the Secret
+  # before you set this name. Until it is set, memory boots and queues nothing.
+  sealKey:
+    secretName: memory-seal-key
 memory-db:
   autoscaling:
     enabled: true
@@ -724,6 +739,45 @@ heat-db:
     clientAuth: "required"
     clientCaSecret: heat-db-tls
     clientCaSecretKey: ca.crt
+
+# THE QUEUE MODULES (queue P7): `queue-db` stores queued writes and notices,
+# `queue` is its logic tier, `write` drains the queue into `memory`. These are
+# the parent's defaults for this step (K-8 expand), stated whole as everywhere
+# in this file. `queue-client-tls` (CN `queue-caller`) and `write-client-tls`
+# (CN `write-caller`) are the client leaves `platform` mints; `write` presents
+# its one leaf to `queue` and to `memory`. To verify client certificates, set
+# each `clientAuth` to "required" with its `clientCaSecret`.
+queue-db:
+  autoscaling:
+    enabled: true
+  database:
+    create: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+queue:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  queueDb:
+    tls:
+      enabled: true
+      clientCertSecret: queue-client-tls
+write:
+  tls:
+    enabled: true
+    clientAuth: "off"
+  queue:
+    tls:
+      enabled: true
+      clientCertSecret: write-client-tls
+  autoscaling:
+    keda:
+      enabled: true
+    # EDIT THIS: the Prometheus your KEDA ScaledObject queries.
+    prometheusServerAddress: http://prometheus-server.observability.svc.cluster.local
 
 # THE D35 SEEDER, which writes your organisation's project registry through
 # `project` as one Argo-synced Job (plans/the-d35-seeder.md). These two names are
