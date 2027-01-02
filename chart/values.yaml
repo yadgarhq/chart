@@ -348,9 +348,15 @@ heat-db:
 # `write.autoscaling.prometheusServerAddress` has no default in the write chart
 # (#1025). The value is the one `queue-db` and `queue` already default their
 # own `prometheusAddress` to, the estate's Prometheus (`plans/the-queue-module.md`
-# P13). `write.sinks.wiki` keeps its chart default `wiki`: the parent deploys no
-# `wiki` until wiki P8 (#780), and `write` settles a `WIKI_CREATE` `RETRY` until
-# then.
+# P13).
+#
+# `write.sinks.wiki.enabled` IS FALSE UNTIL WIKI P8 (#780) SETS IT BACK TO TRUE
+# (yaadgaar #1546). The parent deploys no `wiki` Service until then, and with
+# the sink on, `write` dials a name that never resolves and its dial crate logs
+# an ERROR about every 5 s. With false, the write chart (0.2.8, write#45)
+# renders `SINKS_WIKI_ENABLED=false` and no `SINKS_WIKI_HOST`. A `WIKI_CREATE`
+# `write` claims then settles `RETRY` UNIMPLEMENTED and counts
+# `yadgar_write_misconfigured_total`: loud, never dropped.
 queue-db:
   autoscaling:
     enabled: true
@@ -381,6 +387,9 @@ write:
     keda:
       enabled: true
     prometheusServerAddress: http://prometheus-server.observability.svc.cluster.local
+  sinks:
+    wiki:
+      enabled: false
 
 # ─── the D35 seeder's transport (plans/the-d35-seeder.md stage 6) ────────────
 #

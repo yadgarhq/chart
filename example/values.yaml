@@ -778,6 +778,11 @@ write:
       enabled: true
     # EDIT THIS: the Prometheus your KEDA ScaledObject queries.
     prometheusServerAddress: http://prometheus-server.observability.svc.cluster.local
+  # No `wiki` Service exists until wiki P8 (#780) deploys; that change sets this
+  # back to true. With true and no `wiki`, write logs an ERROR every ~5 s.
+  sinks:
+    wiki:
+      enabled: false
 
 # THE D35 SEEDER, which writes your organisation's project registry through
 # `project` as one Argo-synced Job (plans/the-d35-seeder.md). These two names are
