@@ -128,7 +128,7 @@ dependencies:
   # writes to `memory` (and, after wiki P8, `wiki`). No `condition`, like every
   # module.
   - name: queue-db
-    version: 0.2.3
+    version: 0.2.4
     repository: oci://ghcr.io/yadgarhq/charts
   - name: queue
     version: 0.1.15
