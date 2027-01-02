@@ -835,8 +835,8 @@ credential. Sources:
 {{- if $heatDbClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" "heat-db.tls.clientCaSecret" "name" $heatDbClientCa) -}}
 {{- end -}}
-{{/* queue P7 (yaadgaar #855): the three queue servers join the client-CA leaf-map check. */}}
-{{- range $module := list "queue-db" "queue" "write" -}}
+{{/* queue P7 (yaadgaar #855): the three queue servers join the client-CA leaf-map check; recall (yaadgaar #1565) joins them. */}}
+{{- range $module := list "queue-db" "queue" "write" "recall" -}}
 {{- $queueClientCa := default "" (default dict (default dict (default dict (index $.Subcharts $module)).Values).tls).clientCaSecret -}}
 {{- if $queueClientCa -}}
 {{- $clientCaSecrets = append $clientCaSecrets (dict "key" (printf "%s.tls.clientCaSecret" $module) "name" $queueClientCa) -}}
@@ -1093,6 +1093,48 @@ modules this parent always deploys.
 {{- $clientSecrets = append $clientSecrets (dict "key" "write.queue.tls.clientCertSecret" "name" $writeCallerSecret "runs" true "expect" "write-caller" "gate" "queue's caller gate (WRITE on ClaimWrites and SettleWrites) and memory's (ApplyQueuedWrite) admit only that name and refuse every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{/*
+recall (yaadgaar #1565) ADDS ITS FIVE CLIENT-LEAF KEYS, read at the pinned recall
+0.3.6, whose chart defaults every one to "": `providers.<name>` (one per
+provider; `memory` is the chart's and this parent's one provider), `tag`,
+`rank` and `embed`. recall presents ONE leaf, `recall-client-tls` (CN
+`recall-caller`, `platform` 0.4.13), on each of them. `"gate" ""`: memory and
+tag verify only the estate CA for recall's calls at their pins (memory#67),
+and no `rank` or `embed` is deployed yet (#1409). `"runs" true` like every
+dial: a name recall mounts is checked whether or not the hop's `tls.enabled`
+is on.
+
+`providers.*` IS A MAP THE ADOPTER NAMES, so a provider other than `memory`
+is gathered by a range under the key `recall.providers.*.tls.clientCertSecret`,
+with `provider` set; the refusals below print the key with `*` replaced by the
+provider's name. `memory` keeps its own literal key.
+*/}}
+{{- $recallValues := default dict (default dict .Subcharts.recall).Values -}}
+{{- $recallProviders := default dict $recallValues.providers -}}
+{{- $recallMemorySecret := default "" (default dict (default dict (default dict $recallProviders.memory).tls)).clientCertSecret -}}
+{{- if $recallMemorySecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "recall.providers.memory.tls.clientCertSecret" "name" $recallMemorySecret "runs" true "expect" "recall-caller" "gate" "") -}}
+{{- end -}}
+{{- range $provider, $block := $recallProviders -}}
+{{- if and (ne $provider "memory") (kindIs "map" $block) -}}
+{{- $recallProviderSecret := default "" (default dict (default dict $block.tls)).clientCertSecret -}}
+{{- if $recallProviderSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "recall.providers.*.tls.clientCertSecret" "provider" $provider "name" $recallProviderSecret "runs" true "expect" "recall-caller" "gate" "") -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $recallTagSecret := default "" (default dict (default dict $recallValues.tag).tls).clientCertSecret -}}
+{{- if $recallTagSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "recall.tag.tls.clientCertSecret" "name" $recallTagSecret "runs" true "expect" "recall-caller" "gate" "") -}}
+{{- end -}}
+{{- $recallRankSecret := default "" (default dict (default dict $recallValues.rank).tls).clientCertSecret -}}
+{{- if $recallRankSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "recall.rank.tls.clientCertSecret" "name" $recallRankSecret "runs" true "expect" "recall-caller" "gate" "") -}}
+{{- end -}}
+{{- $recallEmbedSecret := default "" (default dict (default dict $recallValues.embed).tls).clientCertSecret -}}
+{{- if $recallEmbedSecret -}}
+{{- $clientSecrets = append $clientSecrets (dict "key" "recall.embed.tls.clientCertSecret" "name" $recallEmbedSecret "runs" true "expect" "recall-caller" "gate" "") -}}
+{{- end -}}
+{{/*
 HEAT'S OWN OPT-IN CERTIFICATE IS REFUSED WHILE THE PLATFORM ISSUES LEAVES (review
 of chart#161, F1). `heat.clientCertificate.create: true` makes heat 0.1.11
 render a cert-manager Certificate for `heat-caller` whose target Secret is
@@ -1137,6 +1179,9 @@ it names a typo in the Secret key in this parent's own words.
 {{- $clientSecrets = append $clientSecrets (dict "key" "seeder.project.tls.clientCertSecret" "name" $seederCallerSecret "runs" true "expect" "seeder-caller" "gate" "project (SYNC_CALLER on SyncProjects) and iam (SEEDER_CALLER on SyncTeams) each admit only that name and refuse every other leaf PERMISSION_DENIED") -}}
 {{- end -}}
 {{- range $clientSecrets -}}
+{{/* recall's `providers.*` entries (above) carry `provider`: the message names it. */}}
+{{- $key := .key -}}
+{{- if .provider -}}{{- $key = replace "*" .provider .key -}}{{- end -}}
 {{- if and .runs (not (hasKey $leaves .name)) -}}
 {{- $refusals = append $refusals (printf (join "" (list
       "%s names the Secret %q as the client certificate it presents, and %q is not a key of "
@@ -1144,7 +1189,7 @@ it names a typo in the Secret key in this parent's own words.
       "platform.certificates.leaves (ledger 925), so a name that is not one of its keys is a Secret "
       "cert-manager never creates: the pod mounting it sticks in ContainerCreating. Check the name "
       "against platform.certificates.leaves for a typo in %s."))
-      .key .name .name .key) -}}
+      $key .name .name $key) -}}
 {{- end -}}
 {{/*
 yaadgaar #1304: A NAMED LEAF MUST CARRY THE COMMON NAME ITS SERVER ADMITS. The
@@ -1187,13 +1232,13 @@ names that shape; reading it here would panic on the comparison instead).
 {{- if and (kindIs "string" $carried) (ne $carried .expect) -}}
 {{- $why := .gate -}}
 {{- if not $why -}}
-{{- $why = printf "no server gate refuses it at this pin (the server verifies only the CA), but the leaf's common name is the caller's identity, and %s names a leaf that is not %q's" .key .expect -}}
+{{- $why = printf "no server gate refuses it at this pin (the server verifies only the CA), but the leaf's common name is the caller's identity, and %s names a leaf that is not %q's" $key .expect -}}
 {{- end -}}
 {{- $refusals = append $refusals (printf (join "" (list
       "%s names the Secret %q, and that leaf carries the common name %q in "
       "platform.certificates.leaves, not %q: %s. Name the key of platform.certificates.leaves "
       "whose commonName is %q."))
-      .key .name $carried .expect $why .expect) -}}
+      $key .name $carried .expect $why .expect) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -1660,6 +1705,50 @@ nothing in this estate calls `write` over gRPC.
       "and to its sinks. Set write.queue.tls.enabled true and name write.queue.tls.clientCertSecret, "
       "or set memory.tls.clientAuth back to \"off\"."))
       $memoryTls.clientAuth $writeEnabled $writeSecret) -}}
+{{- end -}}
+
+{{/*
+RECALL (yaadgaar #1565). Two presenter clauses, the shape of heat's `memory`
+clause and memory's `tag` clause. recall is a caller of `memory` (its memory
+provider, while `memory` is in `recall.providerOrder`) and of `tag` (always:
+recall 0.3.6 renders the `TAG_*` dial unconditionally), and presents
+`recall.providers.memory.tls.*` and `recall.tag.tls.*` there. A verifying
+`memory.tls.clientAuth` or `tag.tls.clientAuth` therefore needs recall's leaf
+too (a gate may only tighten, ADR-1898). No clause covers `recall`'s own
+`tls.clientAuth`: the parent states "off" until the contract step.
+*/}}
+{{- if hasKey .Subcharts "recall" -}}
+{{- $recallValues := default dict .Subcharts.recall.Values -}}
+{{- $recallProviders := default dict $recallValues.providers -}}
+{{- $recallOrder := $recallValues.providerOrder -}}
+{{- if and (kindIs "slice" $recallOrder) (has "memory" $recallOrder) (kindIs "string" $memoryTls.clientAuth) (has $memoryTls.clientAuth (list "optional" "required")) -}}
+{{- $recallMemoryTls := default dict (default dict $recallProviders.memory).tls -}}
+{{- $callerEnabled := default false $recallMemoryTls.enabled -}}
+{{- $callerSecret := default "" $recallMemoryTls.clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "memory.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "recall — a caller of memory — presents none: recall.providers.memory.tls.enabled is %t and "
+      "recall.providers.memory.tls.clientCertSecret is %q. Set recall.providers.memory.tls.enabled "
+      "true and name recall.providers.memory.tls.clientCertSecret, or set memory.tls.clientAuth back "
+      "to \"off\"."))
+      $memoryTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $tagTls.enabled (kindIs "string" $tagTls.clientAuth) (has $tagTls.clientAuth (list "optional" "required")) -}}
+{{- $recallTagTls := default dict (default dict $recallValues.tag).tls -}}
+{{- $callerEnabled := default false $recallTagTls.enabled -}}
+{{- $callerSecret := default "" $recallTagTls.clientCertSecret -}}
+{{- if or (not $callerEnabled) (not $callerSecret) -}}
+{{- $refusals = append $refusals (printf (join "" (list
+      "tag.tls.clientAuth is %q, which verifies a client certificate on every call, and "
+      "recall — a caller of tag — presents none: recall.tag.tls.enabled is %t and "
+      "recall.tag.tls.clientCertSecret is %q. Set recall.tag.tls.enabled true and name "
+      "recall.tag.tls.clientCertSecret, or set tag.tls.clientAuth to \"off\" with "
+      "tag.networkPolicy.enabled true (yaadgaar 1497)."))
+      $tagTls.clientAuth $callerEnabled $callerSecret) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

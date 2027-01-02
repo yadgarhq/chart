@@ -391,6 +391,50 @@ write:
     wiki:
       enabled: false
 
+# ─── recall (yaadgaar #1565, K-8 EXPAND) ─────────────────────────────────────
+#
+# THE EXPAND STEP STATES EVERY KEY THE RECALL CHART REQUIRES WITH NO DEFAULT, in
+# this file and in `example/values.yaml` (K1), as queue P7 did. The example
+# Applications render against a published parent with no `recall`, so they
+# cannot carry the keys in this change. The contract step moves the TLS switches
+# and the mode to the adopter sources (`ADOPTER_ONLY_KEYS`) and deletes them here.
+#
+# `recall-tls` (CN `recall`) is the serving leaf and `recall-client-tls` (CN
+# `recall-caller`) the client leaf; `platform` 0.4.13 mints both. recall
+# presents the client leaf on its dials to `memory` and `tag`, which verify the
+# estate CA when their `tls.clientAuth` verifies; with no leaf the parent
+# refuses that render. `recall.tls.clientAuth` is "off": the gateway, recall's
+# one caller, presents its leaf, and the contract step states the posture.
+#
+# `providerOrder` IS [memory] ONLY: no `wiki` is deployed until wiki P8 (#780),
+# which adds it. `providers.memory.wantsEmbedding` stays false, so recall never
+# dials `embed` (ADR-1664).
+#
+# `rank.tls.enabled` IS FALSE, and `rank` IS NOT A DEPENDENCY YET (the weights
+# publish, #760/#1390, and #1369 come first; #1409). recall still renders its
+# `RANK_*` dial, finds no `rank` Service, and answers `reranked: false`
+# (ADR-1662). The change that adds `rank` sets this true with the client leaf.
+recall:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  providerOrder: [memory]
+  providers:
+    memory:
+      wantsEmbedding: false
+      tls:
+        enabled: true
+        clientCertSecret: recall-client-tls
+  tag:
+    tls:
+      enabled: true
+      clientCertSecret: recall-client-tls
+  rank:
+    tls:
+      enabled: false
+
 # ─── the D35 seeder's transport (plans/the-d35-seeder.md stage 6) ────────────
 #
 # TWO SECRET NAMES THE SEEDER CHART REQUIRES AND DOES NOT DEFAULT (ADR-0705),
