@@ -84,7 +84,7 @@ dependencies:
     version: 0.8.71
     repository: oci://ghcr.io/yadgarhq/charts
   - name: task-db
-    version: 0.18.7
+    version: 0.18.8
     repository: oci://ghcr.io/yadgarhq/charts
   - name: tag
     version: 0.2.6
