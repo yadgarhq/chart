@@ -143,7 +143,7 @@ dependencies:
   # recall runs with no reranker (ADR-1662) and no provider wants a vector
   # (ADR-1664).
   - name: recall
-    version: 0.3.6
+    version: 0.3.7
     repository: oci://ghcr.io/yadgarhq/charts
   # THE D35 SEEDER (plans/the-d35-seeder.md stage 6), A MODULE AND SO WITH NO
   # `condition`: a toggle would be a tenth `enabled` key for D80's all-off pass
