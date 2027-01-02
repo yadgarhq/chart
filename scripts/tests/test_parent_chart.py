@@ -1525,16 +1525,17 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Twenty-nine `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled`, twenty `autoscaling.enabled`
-# and `write.autoscaling.keda.enabled`, plus queue P7's six expand-step
+# and a bare cluster declares nothing. Thirty `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled`, twenty `autoscaling.enabled`,
+# `write.autoscaling.keda.enabled` and `write.sinks.wiki.enabled` (false until
+# wiki P8, yaadgaar #1546), plus queue P7's six expand-step
 # `tls.enabled` (the expand steps of tag P6, memory P8, P7, audit P7 and
 # background P13 stated their pairs' `tls.enabled` here too; their contract
 # steps moved them to the adopter sources) — and eighteen `create`: eight in `platform` and one
 # `database.create` in each of the ten `-db` charts. Asserted as equalities
 # rather than floors, because a key that stops being read is exactly the way
 # this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 29
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 30
 CREATE_KEYS_IN_THE_PARENTS_VALUES = 18
 
 
