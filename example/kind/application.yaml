@@ -257,6 +257,13 @@ spec:
             clientAuth: "required"
             clientCaSecret: memory-db-tls
             clientCaSecretKey: ca.crt
+          # memory-db retention.claimDays and retention.tombstoneDays: the D9 claim
+          # replay window (ADR-1841) and the tombstone erase window (ADR-1721), R-b,
+          # no default. Set here first, as ADR-1851 step 2, before memory-db requires
+          # them (memory-db ADR-1851 step 3).
+          retention:
+            claimDays: 30
+            tombstoneDays: 30
         agent-prompt:
           tls:
             enabled: true
