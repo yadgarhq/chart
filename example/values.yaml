@@ -356,6 +356,17 @@ gateway:
     tls:
       enabled: true
       caSecret: audit-tls
+  # THE DIAL TO `recall` (recall R5, yaadgaar #1531 step 1; ADR-1851 step 1).
+  # gateway 0.25.0 declares these keys with no default and renders nothing
+  # from them until `host` is set; `port` is then required. The schema closes
+  # the block. `platform` mints `recall-tls` and `recall` serves TLS on it
+  # (`recall.tls.enabled`), so the dial is TLS too.
+  recall:
+    host: recall
+    port: 50052
+    tls:
+      enabled: true
+      caSecret: recall-tls
   # THE BROKER AND CACHE DIALS THIS GATEWAY MAKES, stated at the off posture
   # for the reason given above: `platform` declares these but renders
   # neither TLS hop yet.
@@ -782,6 +793,34 @@ write:
   # back to true. With true and no `wiki`, write logs an ERROR every ~5 s.
   sinks:
     wiki:
+      enabled: false
+
+# RECALL (yaadgaar #1565), the fan-out the gateway's `recall` tool dials.
+# recall serves TLS on `recall-tls` and presents `recall-client-tls` (CN
+# `recall-caller`) to `memory` and `tag`, which require a client certificate
+# above. `memory` is its one provider until wiki P8 (#780) adds `wiki`; no
+# provider wants a query vector, so recall never dials `embed`. `rank` is not
+# deployed yet (#1409), so its dial is cleartext and recall answers
+# `reranked: false` (ADR-1662) until the change that deploys `rank`.
+recall:
+  autoscaling:
+    enabled: true
+  tls:
+    enabled: true
+    clientAuth: "off"
+  providerOrder: [memory]
+  providers:
+    memory:
+      wantsEmbedding: false
+      tls:
+        enabled: true
+        clientCertSecret: recall-client-tls
+  tag:
+    tls:
+      enabled: true
+      clientCertSecret: recall-client-tls
+  rank:
+    tls:
       enabled: false
 
 # THE D35 SEEDER, which writes your organisation's project registry through

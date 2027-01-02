@@ -184,6 +184,10 @@ ADAPTERS: dict[str, Module] = {
                     # under ADR-1851 step 1 and rendered only once `gateway.audit.host`
                     # is stated, as the parent fixtures state it (step 2).
                     grpc("AUDIT", "gateway.audit.host, gateway.audit.port, gateway.audit.tls.enabled"),
+                    # recall R5 (gateway 0.25.0): the gateway's recall dial, optional
+                    # under ADR-1851 step 1 and rendered only once `gateway.recall.host`
+                    # is stated, as the parent fixtures state it (yaadgaar #1531 step 1).
+                    grpc("RECALL", "gateway.recall.host, gateway.recall.port, gateway.recall.tls.enabled"),
                     # tag S8 (gateway#261, gateway 0.24.30): the gateway's tag dial. It
                     # replaces the former TAG_NOT_IN_PARENT exclusion, now that the pin
                     # renders the `TAG_*` env.
@@ -413,6 +417,28 @@ ADAPTERS: dict[str, Module] = {
             ),
         ),
     ),
+    # recall (yaadgaar #1565, K-8 expand): recall dials each provider in
+    # `providerOrder` (`memory` only until wiki P8, #780) and `tag`. Its `rank`
+    # dial is in ENV_EXCLUSIONS until `rank` is a dependency (#1409); its `embed`
+    # dial renders only while a provider wants a vector, and none does.
+    "recall": Module(
+        cite="recall/templates/deployment.yaml",
+        workloads=(
+            Workload(
+                "Deployment",
+                "recall",
+                serves="listen_env",
+                dials=(
+                    grpc(
+                        "PROVIDER_MEMORY",
+                        "recall.providers.memory.host, recall.providers.memory.port, "
+                        "recall.providers.memory.tls.enabled",
+                    ),
+                    grpc("TAG", "recall.tag.host, recall.tag.port, recall.tag.tls.enabled"),
+                ),
+            ),
+        ),
+    ),
     # THE SEEDER HAS NO ENABLE FLAG. `seeder/templates/render-checks.yaml`
     # refuses a render without `project.tls.caSecret` and `iam.tls.caSecret`,
     # so both dials are always TLS, and the CA file in the env is the posture.
@@ -478,6 +504,13 @@ WIKI_NOT_YET = (
     "`wiki` until wiki P8 (yaadgaar #780), so no Service is in the render; write settles a WIKI_CREATE job "
     "RETRY until then. Wiki P8 swaps this exclusion for an edge"
 )
+RANK_NOT_YET = (
+    "recall 0.3.6 always renders its `rank` dial (RANK_HOST, RANK_PORT), and the parent deploys no `rank` "
+    "until the weights publish (#760, #1390) and #1369 let it (yaadgaar #1409), so no Service is in the "
+    "render; recall then answers `reranked: false` (ADR-1662). The change that adds `rank` swaps this "
+    "exclusion for an edge. recall's `EMBED_*` dial renders only while a provider wants a vector, and the "
+    "parent sets `wantsEmbedding` false, so it needs no exclusion"
+)
 ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("iam-db", "DB_HOST"): MARIADB,
     ("iam-db", "DB_PORT"): MARIADB,
@@ -501,6 +534,8 @@ ENV_EXCLUSIONS: dict[tuple[str, str], str] = {
     ("queue-db", "DB_PORT"): MARIADB,
     ("write", "SINKS_WIKI_HOST"): WIKI_NOT_YET,
     ("write", "SINKS_WIKI_PORT"): WIKI_NOT_YET,
+    ("recall", "RANK_HOST"): RANK_NOT_YET,
+    ("recall", "RANK_PORT"): RANK_NOT_YET,
     ("iam", "ENROLMENT_GATEWAY"): ENROLMENT,
 }
 
@@ -520,6 +555,7 @@ EDGES_AT_HEAD = frozenset(
         "gateway→block:50052",
         "gateway→agent-prompt:50052",
         "gateway→audit:50052",
+        "gateway→recall:50052",
         "gateway→tag:50052",
         "gateway→nats:4222",
         "gateway→valkey:6379",
@@ -540,6 +576,8 @@ EDGES_AT_HEAD = frozenset(
         "queue→queue-db:50051",
         "write→queue:50052",
         "write→memory:50052",
+        "recall→memory:50052",
+        "recall→tag:50052",
         "seeder→project:50052",
         "seeder→iam:50052",
         "httproute/gateway→gateway:8080",

@@ -131,6 +131,17 @@ gateway:
     tls:
       enabled: true
       caSecret: audit-tls
+  # THE DIAL TO `recall` (recall R5, yaadgaar #1531 step 1; ADR-1851 step 1).
+  # gateway 0.25.0 declares these keys with no default and renders nothing
+  # from them until `host` is set; `port` is then required. The schema closes
+  # the block. `platform` mints `recall-tls` and `recall` serves TLS on it
+  # (`recall.tls.enabled`), so the dial is TLS too.
+  recall:
+    host: recall
+    port: 50052
+    tls:
+      enabled: true
+      caSecret: recall-tls
   nats:
     tls:
       enabled: false

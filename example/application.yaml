@@ -215,6 +215,15 @@ spec:
             tls:
               enabled: true
               caSecret: audit-tls
+          # THE DIAL TO `recall` (recall R5, yaadgaar #1531 step 1; ADR-1851
+          # step 1). gateway 0.25.0 renders nothing from these keys until `host`
+          # is set; `port` is then required. `recall` serves TLS on `recall-tls`.
+          recall:
+            host: recall
+            port: 50052
+            tls:
+              enabled: true
+              caSecret: recall-tls
           # THE BROKER AND CACHE DIALS (B-P2, K-8's "fixture" step). `platform`
           # declares these but renders neither hop yet, so `true` is refused.
           # See `example/values.yaml` for the full comment.

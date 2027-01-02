@@ -136,6 +136,15 @@ dependencies:
   - name: write
     version: 0.2.12
     repository: oci://ghcr.io/yadgarhq/charts
+  # RECALL (yadgarhq/docs `plans/the-recall-module.md`, yaadgaar #1565): the
+  # fan-out over the provider registry that the gateway's `recall` tool dials.
+  # No `condition`, like every module. `rank` and `embed` are NOT dependencies
+  # yet (the model-weights publish, #760/#1390, and #1369 come first), so
+  # recall runs with no reranker (ADR-1662) and no provider wants a vector
+  # (ADR-1664).
+  - name: recall
+    version: 0.3.6
+    repository: oci://ghcr.io/yadgarhq/charts
   # THE D35 SEEDER (plans/the-d35-seeder.md stage 6), A MODULE AND SO WITH NO
   # `condition`: a toggle would be a tenth `enabled` key for D80's all-off pass
   # to flip. ADR-0857's contract step LANDED IN seeder 0.2.0: `seeder.registry`

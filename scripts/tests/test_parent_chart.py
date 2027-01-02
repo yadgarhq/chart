@@ -182,14 +182,17 @@ CHART = REPO / "chart"
 # four objects each: Deployment, Service, ServiceAccount and
 # PodDisruptionBudget +3 each. Their NetworkPolicies are off by default. With
 # KEDA off `write` renders a HorizontalPodAutoscaler instead (QU6).
+# yaadgaar #1565 MOVED IT (K-8 expand): `recall` adds a Deployment, a Service, a
+# ServiceAccount and a PodDisruptionBudget (+1 each); its NetworkPolicy is off
+# by default. Measured 2027-01-02 on helm 4.3.3.
 EXPECTED = {
     "ConfigMap": 3,
     "HorizontalPodAutoscaler": 1,
-    "Deployment": 22,
+    "Deployment": 23,
     "Job": 1,
-    "Service": 21,
-    "ServiceAccount": 23,
-    "PodDisruptionBudget": 22,
+    "Service": 22,
+    "ServiceAccount": 24,
+    "PodDisruptionBudget": 23,
     "HTTPRoute": 1,
     "NetworkPolicy": 1,
 }
@@ -442,6 +445,11 @@ API_VERSIONS = tuple(
 # yaadgaar #1566 MOVED IT. `platform` 0.4.13 adds two leaves (`recall-tls`,
 # `recall-client-tls`): Certificate 38 -> 40, 194 -> 196 objects, no other kind
 # moves. Measured 2027-01-02 on helm 4.3.3.
+#
+# yaadgaar #1565 MOVED IT (K-8 expand). `recall` adds a Deployment, a Service, a
+# ServiceAccount, a PodDisruptionBudget and a ScaledObject (+1 each), and no
+# Certificate (platform 0.4.13 already issues its two leaves): 196 -> 201
+# objects. Measured 2027-01-02 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
@@ -449,7 +457,7 @@ ADOPTER_EXPECTED = {
     "Cluster": 1,
     "ConfigMap": 4,  # 5 -> 4, config 0.2.13 (config#87)
     "Database": 1,
-    "Deployment": 23,
+    "Deployment": 24,
     "EnvoyProxy": 1,
     "Gateway": 1,
     "GatewayClass": 1,
@@ -458,15 +466,15 @@ ADOPTER_EXPECTED = {
     "Job": 5,
     "MariaDB": 9,
     "NetworkPolicy": 4,
-    "PodDisruptionBudget": 23,
+    "PodDisruptionBudget": 24,
     "Role": 3,
     "RoleBinding": 3,
-    "ScaledObject": 21,
-    "Service": 24,
-    "ServiceAccount": 26,
+    "ScaledObject": 22,
+    "Service": 25,
+    "ServiceAccount": 27,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 196  # 194 -> 196, platform 0.4.13 (yaadgaar #1566)
+ADOPTER_OBJECTS = 201  # 196 -> 201, recall (yaadgaar #1565)
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -1004,6 +1012,9 @@ write:
   autoscaling:
     keda:
       enabled: false
+recall:
+  autoscaling:
+    enabled: false
 """
 
 
@@ -1532,17 +1543,18 @@ def test_a_value_for_one_child_does_not_reach_another(packaged: Path, tmp_path: 
 # PASS 1 flips every BOOLEAN key named `enabled` or `create` in `chart/values.yaml`,
 # exactly as `d80_portability.py` in `yadgarhq/actions` does since ADR-0806, and
 # renders with NO `--api-versions`: the all-off render is the bare-cluster proof,
-# and a bare cluster declares nothing. Thirty `enabled` today —
-# `gateway.gateway.enabled`, `platform.enabled`, twenty `autoscaling.enabled`,
+# and a bare cluster declares nothing. Thirty-five `enabled` today —
+# `gateway.gateway.enabled`, `platform.enabled`, twenty-one `autoscaling.enabled`,
 # `write.autoscaling.keda.enabled` and `write.sinks.wiki.enabled` (false until
 # wiki P8, yaadgaar #1546), plus queue P7's six expand-step
-# `tls.enabled` (the expand steps of tag P6, memory P8, P7, audit P7 and
+# `tls.enabled` and recall's four (yaadgaar #1565: its own, its `memory`
+# provider's, `tag`'s and `rank`'s, false) (the expand steps of tag P6, memory P8, P7, audit P7 and
 # background P13 stated their pairs' `tls.enabled` here too; their contract
 # steps moved them to the adopter sources) — and eighteen `create`: eight in `platform` and one
 # `database.create` in each of the ten `-db` charts. Asserted as equalities
 # rather than floors, because a key that stops being read is exactly the way
 # this gate goes green over nothing.
-ENABLED_KEYS_IN_THE_PARENTS_VALUES = 30
+ENABLED_KEYS_IN_THE_PARENTS_VALUES = 35
 CREATE_KEYS_IN_THE_PARENTS_VALUES = 18
 
 
@@ -1575,10 +1587,23 @@ def flip_every(node, name: str, to: bool, path: str = "") -> list[str]:
 
 
 def all_off() -> tuple[dict, list[str], list[str]]:
-    """`chart/values.yaml` with every `enabled` and every `create` false, and the paths flipped."""
+    """`chart/ci/values.yaml` merged over `chart/values.yaml`, then every `enabled` and
+    every `create` false; and the paths flipped in `chart/values.yaml` alone.
+
+    THE MERGE COMES BEFORE THE FLIP, as in `d80_portability.py` (C-A2) in
+    `yadgarhq/actions`: the real gate flips the TLS switches `chart/ci/values.yaml`
+    states too. Flipping `chart/values.yaml` alone and rendering it over that file
+    left a server's switch on and its caller's off whenever the two live in
+    different files, a pair no adopter writes (yaadgaar #1565: `recall.tag.tls.enabled`
+    is an expand-step default, `tag.tls.enabled` an adopter key). The two counts
+    stay those of `chart/values.yaml`, the file the gate reads its toggles from.
+    """
     values = yaml.safe_load((CHART / "values.yaml").read_text()) or {}
     enabled = flip_every(values, "enabled", False)
     created = flip_every(values, "create", False)
+    values = merged(yaml.safe_load((CHART / "values.yaml").read_text()) or {}, yaml.safe_load(EXPLICIT_TLS.read_text()) or {})
+    flip_every(values, "enabled", False)
+    flip_every(values, "create", False)
     return values, enabled, created
 
 
@@ -2330,7 +2355,7 @@ def test_dropping_the_second_preflight_probe_reddens_the_hook_job_and_triple_gat
         "Job": 4,
         "Role": 2,
         "RoleBinding": 2,
-        "ServiceAccount": 25,
+        "ServiceAccount": 26,  # 25 -> 26, recall (yaadgaar #1565)
     }, (
         f"the flip's kind-level census is {dict(kinds(documents))} and this test "
         f"expects the decomposition its own docstring names: one Job, one Role, "
@@ -2791,6 +2816,7 @@ AUTOSCALING_MODULES = (
     "project-db",
     "queue",
     "queue-db",
+    "recall",
     "tag",
     "tag-db",
     "task",
@@ -4535,6 +4561,15 @@ ADOPTER_ONLY_KEYS = {
     "gateway.audit.port",
     "gateway.audit.tls.enabled",
     "gateway.audit.tls.caSecret",
+    # Recall R5, K-8's "fixture" step (ADR-1851 step 1, yaadgaar #1531 step 1):
+    # `gateway` 0.25.0 declares `recall.host`, `recall.port`,
+    # `recall.tls.enabled` and `recall.tls.caSecret` with no chart default, all
+    # optional until a later gateway release makes them required. The parent's
+    # `values.yaml` must not write them (`RECALL_DIAL_KEYS` below).
+    "gateway.recall.host",
+    "gateway.recall.port",
+    "gateway.recall.tls.enabled",
+    "gateway.recall.tls.caSecret",
     # Background B1, K-8's "fixture" step (ADR-1851 step 2): `task-db` 0.12.5
     # (task-db#218) declares `retention.claimDays`, R-b with no default
     # (ADR-1841); task-db#217 makes it required. The parent's `values.yaml`
@@ -6478,6 +6513,18 @@ assert AUDIT_DIAL_KEYS == {
     "gateway.audit.tls.caSecret",
 }, sorted(AUDIT_DIAL_KEYS)
 
+# DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (recall R5, K-8's
+# "fixture" step, yaadgaar #1531 step 1): the gateway's optional dial to
+# `recall`, which `gateway` 0.25.0 declares with no chart default. A SEPARATE
+# constant for `AUDIT_DIAL_KEYS`' reason; its gate is in `test_recall_parent.py`.
+RECALL_DIAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("gateway.recall.")}
+assert RECALL_DIAL_KEYS == {
+    "gateway.recall.host",
+    "gateway.recall.port",
+    "gateway.recall.tls.enabled",
+    "gateway.recall.tls.caSecret",
+}, sorted(RECALL_DIAL_KEYS)
+
 # DERIVED FROM `ADOPTER_ONLY_KEYS`, NOT A SECOND LITERAL (background B1 and B2,
 # K-8's "fixture" step, ADR-1851): the D9 claim replay window that `task-db`
 # 0.12.5 and `project-db` 0.11.6 declare, and that B1 and B2 require with no
@@ -6521,7 +6568,7 @@ MEMORY_SEAL_KEYS = {key for key in ADOPTER_ONLY_KEYS if key.startswith("memory.s
 TLS_SWITCHES = ADOPTER_ONLY_KEYS - {
     "platform.edgeTLS.issuerRef.name",
     "platform.edgeTLS.issuerRef.kind",
-} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - AUDIT_DIAL_KEYS - RETENTION_KEYS - HEAT_DIAL_KEYS - HEAT_DECAY_KEYS - MEMORY_SEAL_KEYS
+} - NATS_VALKEY_TLS_KEYS - TLS_CLIENT_AUTH_KEYS - SEEDER_REGISTRY_KEYS - MTLS_POSTURE_KEYS - TAG_TLS_KEYS - MEMORY_DIAL_KEYS - BLOCK_DIAL_KEYS - AGENT_PROMPT_DIAL_KEYS - AUDIT_DIAL_KEYS - RECALL_DIAL_KEYS - RETENTION_KEYS - HEAT_DIAL_KEYS - HEAT_DECAY_KEYS - MEMORY_SEAL_KEYS
 assert len(TLS_SWITCHES) == 32, sorted(TLS_SWITCHES)  # ruling 11's twelve, the tag pair's three (tag P6), the memory pair's four (memory P8), nine for the agent-prompt, block and audit pairs (P7) and four for the heat pair (P13)
 
 
