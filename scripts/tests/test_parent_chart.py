@@ -438,10 +438,14 @@ API_VERSIONS = tuple(
 # ScaledObject each, and `queue-db` its MariaDB CR: Deployment, Service,
 # ServiceAccount, PodDisruptionBudget and ScaledObject +3 each, MariaDB 8 -> 9,
 # 173 -> 194 objects. Measured 2027-01-01 on helm 4.3.3.
+#
+# yaadgaar #1566 MOVED IT. `platform` 0.4.13 adds two leaves (`recall-tls`,
+# `recall-client-tls`): Certificate 38 -> 40, 194 -> 196 objects, no other kind
+# moves. Measured 2027-01-02 on helm 4.3.3.
 ADOPTER_EXPECTED = {
     "BackendTrafficPolicy": 1,
     "ClientTrafficPolicy": 1,
-    "Certificate": 38,
+    "Certificate": 40,
     "Cluster": 1,
     "ConfigMap": 4,  # 5 -> 4, config 0.2.13 (config#87)
     "Database": 1,
@@ -462,7 +466,7 @@ ADOPTER_EXPECTED = {
     "ServiceAccount": 26,
     "StatefulSet": 1,
 }
-ADOPTER_OBJECTS = 194  # 173 -> 194, queue P7
+ADOPTER_OBJECTS = 196  # 194 -> 196, platform 0.4.13 (yaadgaar #1566)
 
 # THE RBAC TRIPLES, AND THE COUNT IS NOT ONE PER JOB. Four hook Jobs render and
 # THREE triples serve them: `preflight` holds its own, with `create`, `get` and
@@ -548,7 +552,7 @@ OBJECTS_PER_PROBE_JOB = 4
 # year against a ten-year duration — and nothing mounts it as a serving or client
 # credential, so its renewal re-signs with the same key rather than restarting a
 # service. The set is scoped to the Certificates that are not `isCA`.
-CERTIFICATES_AT_R5 = 38  # queue P7: 33 -> 38
+CERTIFICATES_AT_R5 = 40  # yaadgaar #1566: 38 -> 40
 LADDER = {
     "720h",
     "726h",
@@ -595,6 +599,9 @@ LADDER = {
     "936h",
     "942h",
     "948h",
+    # yaadgaar #1566: `recall-tls` and `recall-client-tls`.
+    "954h",
+    "960h",
 }
 
 # THE PROBE/TOGGLE PAIRS, AND WHY THIS RENDER IS WHERE THEY BECOME ASSERTABLE.
@@ -2712,7 +2719,7 @@ def test_a_sixteenth_certificate_reddens_the_ladder_gate(tmp_path: Path) -> None
         adopter_render("-f", str(values)), CERTIFICATES_AT_R5, LADDER
     )
     assert failures, "an extra Certificate did not redden the ladder gate"
-    assert "expected 38 Certificate objects, found 39" in "\n".join(failures), failures
+    assert "expected 40 Certificate objects, found 41" in "\n".join(failures), failures
 
 
 def test_two_leaves_sharing_a_rung_redden_the_ladder_gate(tmp_path: Path) -> None:
