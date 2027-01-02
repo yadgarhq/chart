@@ -131,7 +131,7 @@ dependencies:
     version: 0.2.2
     repository: oci://ghcr.io/yadgarhq/charts
   - name: queue
-    version: 0.1.14
+    version: 0.1.15
     repository: oci://ghcr.io/yadgarhq/charts
   - name: write
     version: 0.2.10
