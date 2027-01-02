@@ -114,7 +114,7 @@ dependencies:
     version: 0.1.14
     repository: oci://ghcr.io/yadgarhq/charts
   - name: audit-db
-    version: 0.1.16
+    version: 0.1.17
     repository: oci://ghcr.io/yadgarhq/charts
   - name: heat
     version: 0.1.22
