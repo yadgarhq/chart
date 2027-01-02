@@ -120,7 +120,7 @@ dependencies:
     version: 0.1.23
     repository: oci://ghcr.io/yadgarhq/charts
   - name: heat-db
-    version: 0.1.17
+    version: 0.1.18
     repository: oci://ghcr.io/yadgarhq/charts
   # THE QUEUE MODULES (queue P7 of yadgarhq/docs `plans/the-queue-module.md`,
   # yaadgaar #855): `queue-db`, the write intake and notice store on MariaDB;
