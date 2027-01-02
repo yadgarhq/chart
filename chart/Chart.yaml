@@ -111,7 +111,7 @@ dependencies:
     version: 0.4.1
     repository: oci://ghcr.io/yadgarhq/charts
   - name: audit
-    version: 0.1.12
+    version: 0.1.13
     repository: oci://ghcr.io/yadgarhq/charts
   - name: audit-db
     version: 0.1.15
