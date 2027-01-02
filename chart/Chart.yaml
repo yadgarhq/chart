@@ -93,7 +93,7 @@ dependencies:
     version: 0.2.4
     repository: oci://ghcr.io/yadgarhq/charts
   - name: memory
-    version: 0.3.16
+    version: 0.3.17
     repository: oci://ghcr.io/yadgarhq/charts
   - name: memory-db
     version: 0.9.4
